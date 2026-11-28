@@ -7,3 +7,24 @@ async function server(token,fetcher,fn){const s=createServer({token,fetcher});aw
 test('missing token and validation, UI',()=>server('',fetch,async base=>{assert.equal((await fetch(base+'/api/matches?date=2026-11-28')).status,503);assert.equal((await fetch(base+'/api/matches?date=x')).status,400);assert.match(await (await fetch(base)).text(),/Habesha Score/);assert.equal((await fetch(base+'/api/unknown')).status,404)}));
 test('provider token stays server side and EAT dates filtered',()=>server('test-token',async(url,o)=>{assert.equal(o.headers['X-Auth-Token'],'test-token');return Response.json({matches:[{id:1,utcDate:'2026-11-27T21:30:00Z',status:'FINISHED'},{id:2,utcDate:'2026-11-28T22:00:00Z',status:'TIMED'}]})},async base=>{const r=await fetch(base+'/api/matches?date=2026-11-28');const d=await r.json();assert.deepEqual(d.matches.map(m=>m.id),[1]);assert.ok(!JSON.stringify(d).includes('test-token'))}));
 test('upstream rate limits surfaced',()=>server('limit',async()=>new Response('',{status:429}),async base=>{assert.equal((await fetch(base+'/api/matches?date=2026-11-28')).status,429)}));
+test('competition, team, player and head-to-head endpoints',()=>server('directory-test',async(url,o)=>{
+  assert.match(url,/^https:\/\/api\.football-data\.org\/v4\//);
+  if(url.endsWith('/competitions'))return Response.json({competitions:[{id:2021,name:'Premier League'}]});
+  if(url.includes('/head2head'))return Response.json({matches:[{id:5,status:'FINISHED'}]});
+  if(url.includes('/teams/66'))return Response.json({id:66,name:'Club'});
+  if(url.includes('/persons/99'))return Response.json({id:99,name:'Player'});
+  if(url.includes('/scorers'))return Response.json({scorers:[{goals:10}]});
+  if(url.endsWith('/matches/5')){assert.equal(o.headers['X-Unfold-Lineups'],'true');return Response.json({id:5,status:'FINISHED',homeTeam:{formation:'4-3-3',lineup:[{name:'Player'}]}})}
+  return Response.json({matches:[{id:5,status:'FINISHED'}]});
+},async base=>{
+  const get=async path=>{const r=await fetch(base+path);assert.equal(r.status,200);return r.json()};
+  assert.equal((await get('/api/competitions')).competitions[0].id,2021);
+  assert.equal((await get('/api/matches/5/head2head')).matches[0].id,5);
+  assert.equal((await get('/api/teams/66')).id,66);
+  assert.equal((await get('/api/players/99')).id,99);
+  assert.equal((await get('/api/competitions/PL/scorers')).scorers[0].goals,10);
+  assert.equal((await get('/api/matches/5')).formations.home,'4-3-3');
+  assert.equal((await get('/api/competitions/PL/matches')).matches[0].id,5);
+  assert.equal((await get('/manifest.webmanifest')).display,'standalone');
+  assert.equal((await fetch(base+'/sw.js')).status,200);
+}));

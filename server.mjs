@@ -5,21 +5,21 @@ import { fileURLToPath } from 'node:url';
 const root = new URL('./public/', import.meta.url);
 const cache = new Map();
 const pending = new Map();
-const live = new Set(['IN_PLAY','PAUSED','LIVE']);
+const live = new Set(['IN_PLAY','PAUSED','LIVE','EXTRA_TIME','PENALTY_SHOOTOUT']);
 export function validDate(s) {
   return /^\d{4}-\d{2}-\d{2}$/.test(s ?? '') && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0,10)===s;
 }
 export function normalize(m) {
-  return {id:m.id,competition:m.competition,area:m.area,utcDate:m.utcDate,status:m.status,minute:m.minute??null,home:m.homeTeam,away:m.awayTeam,score:m.score?.fullTime??{},halfTime:m.score?.halfTime??{},goals:m.goals??[],lineups:{home:m.homeTeam?.lineup??[],away:m.awayTeam?.lineup??[]},venue:m.venue??null,matchday:m.matchday??null,live:live.has(m.status)};
+  return {id:m.id,competition:m.competition,area:m.area,utcDate:m.utcDate,status:m.status,minute:m.minute??null,home:m.homeTeam,away:m.awayTeam,score:m.score?.fullTime??{},halfTime:m.score?.halfTime??{},goals:m.goals??[],lineups:{home:m.homeTeam?.lineup??[],away:m.awayTeam?.lineup??[]},venue:m.venue??null,matchday:m.matchday??null,lastUpdated:m.lastUpdated??null,referees:m.referees??[],bookings:m.bookings??[],substitutions:m.substitutions??[],formations:{home:m.homeTeam?.formation,away:m.awayTeam?.formation},statistics:{home:m.homeTeam?.statistics,away:m.awayTeam?.statistics},live:live.has(m.status)};
 }
 export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetch}={}) {
-  async function provider(path,ttl) {
+  async function provider(path,ttl,unfold=false) {
     if(!token) throw Object.assign(new Error('Live data is not configured. Add FOOTBALL_DATA_TOKEN on the server.'),{status:503});
-    const key=token+'|'+path, hit=cache.get(key);
+    const key=token+'|'+path+'|'+unfold, hit=cache.get(key);
     if(hit && Date.now()-hit.time<ttl) return hit.value;
     if(pending.has(key)) return pending.get(key);
     const work=(async()=>{
-      const resp=await fetcher('https://api.football-data.org/v4'+path,{headers:{'X-Auth-Token':token},signal:AbortSignal.timeout(12000)});
+      const resp=await fetcher('https://api.football-data.org/v4'+path,{headers:{'X-Auth-Token':token,...(unfold?{'X-Unfold-Lineups':'true','X-Unfold-Goals':'true','X-Unfold-Bookings':'true','X-Unfold-Subs':'true'}:{})},signal:AbortSignal.timeout(12000)});
       if(!resp.ok) throw Object.assign(new Error(resp.status===429?'Sports provider rate limit reached. Try again shortly.':resp.status===403?'This competition or feature is not included in the provider plan.':'Sports provider is temporarily unavailable.'),{status:resp.status===429?429:502});
       const value=await resp.json();
       if(cache.size>=200) cache.delete(cache.keys().next().value);
@@ -44,12 +44,21 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
         return json(200,{matches:(data.matches??[]).filter(m=>local(m.utcDate)===date).map(normalize),updatedAt:new Date().toISOString()});
       }
       const detail=u.pathname.match(/^\/api\/matches\/(\d+)$/);
-      if(detail) return json(200,normalize(await provider('/matches/'+detail[1],60000)));
+      if(detail) return json(200,normalize(await provider('/matches/'+detail[1],60000,true)));
       const standings=u.pathname.match(/^\/api\/standings\/(\d+|[A-Z0-9]{2,5})$/);
       if(standings) return json(200,await provider('/competitions/'+standings[1]+'/standings',300000));
-      const files={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/icon.svg':'icon.svg'};
+      const h2h=u.pathname.match(/^\/api\/matches\/(\d+)\/head2head$/);
+      if(h2h){const d=await provider('/matches/'+h2h[1]+'/head2head?limit=10',300000);return json(200,{matches:(d.matches??[]).map(normalize),aggregates:d.aggregates??null});}
+      if(u.pathname==='/api/competitions'){const d=await provider('/competitions',3600000);return json(200,{competitions:d.competitions??[]});}
+      const comp=u.pathname.match(/^\/api\/competitions\/(\d+|[A-Z0-9]{2,5})\/(matches|scorers|teams)$/);
+      if(comp){const d=await provider('/competitions/'+comp[1]+'/'+comp[2]+(comp[2]==='matches'?'?limit=30':comp[2]==='scorers'?'?limit=20':''),300000);return json(200,comp[2]==='matches'?{matches:(d.matches??[]).map(normalize)}:d);}
+      const team=u.pathname.match(/^\/api\/teams\/(\d+)(?:\/(matches))?$/);
+      if(team){const d=await provider('/teams/'+team[1]+(team[2]?'/matches?limit=20':''),300000);return json(200,team[2]?{matches:(d.matches??[]).map(normalize)}:d);}
+      const player=u.pathname.match(/^\/api\/players\/(\d+)$/);
+      if(player)return json(200,await provider('/persons/'+player[1],300000));
+      const files={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/icon.svg':'icon.svg','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js'};
       const file=files[u.pathname]; if(!file)return json(404,{error:'Not found'});
-      const types={html:'text/html; charset=utf-8',css:'text/css',js:'text/javascript',svg:'image/svg+xml'};
+      const types={html:'text/html; charset=utf-8',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webmanifest:'application/manifest+json'};
       res.writeHead(200,{'Content-Type':types[file.split('.').pop()],'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; img-src 'self' https: data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'"});
       res.end(await readFile(new URL(file,root)));
     }catch(e){json(e.status||502,{error:e.status?e.message:'Unable to load sports data. Please retry.'})}

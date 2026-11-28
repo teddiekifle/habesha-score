@@ -28,3 +28,13 @@ Use a Node hosting provider, set `FOOTBALL_DATA_TOKEN` as an environment secret 
 Football-data.org provides competitions according to subscription; Ethiopian Premier League coverage is not guaranteed and the free plan may have delayed scores. Detailed events and lineups may be unavailable on some plans. This application does not invent scores when live data is unavailable. Favorites are device-local rather than synchronized across accounts. No push notifications or other sports are implemented yet. Please review provider terms and attribution requirements before public/commercial deployment.
 
 Data source: [football-data.org](https://www.football-data.org/).
+
+## Version 2 — Match-first experience
+
+- Compact scoreboards, seven-day date rail, live counts, mobile navigation and league directory by country.
+- Dedicated match pages: summary, events, lineups, available statistics, head-to-head and standings.
+- Competition pages with club list, top scorers, fixtures and standings; team profiles and squads; player profiles.
+- Follow fixtures, clubs, competitions and players locally; partial Amharic navigation and persistent theme.
+- Installable web app shell (HTTPS/localhost); sports data remains network-only.
+- Match detail merges list and detail data to prevent older status from overwriting a newer score.
+- Coverage varies by provider subscription. No fabricated events, stats or lineups. News, push notifications and account sync are not implemented.
