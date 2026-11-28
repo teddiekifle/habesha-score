@@ -38,3 +38,12 @@ Data source: [football-data.org](https://www.football-data.org/).
 - Installable web app shell (HTTPS/localhost); sports data remains network-only.
 - Match detail merges list and detail data to prevent older status from overwriting a newer score.
 - Coverage varies by provider subscription. No fabricated events, stats or lineups. News, push notifications and account sync are not implemented.
+
+## Version 3 — Optional provider integrations
+
+Set these additional server secrets in Render's Environment Variables:
+- `API_FOOTBALL_KEY`: API-Sports football key (enhanced match data, on demand).
+- `SERPER_API_KEY`: Serper key (news headlines and external article links).
+- `OPENROUTER_API_KEY`: OpenRouter key (on-demand preview generated using match facts; free model router).
+
+Football-data.org remains the source of canonical IDs, fixtures and scores. API-Football fixtures are matched by both team names and kickoff time; ambiguous matches are rejected. Coverage and free-plan season limitations may prevent matching. The app never substitutes guessed statistics. In-memory caching and soft daily budgets (80 sports calls, 20 news requests, 25 AI requests per process) conserve usage; process restarts reset local counters and upstream quotas still apply. Do not expose API keys or commit .env. No paid models are selected. Serper credits may be limited depending on your account; monitor usage directly. News is linked, not republished in full. Verify provider permissions for displaying logos/photos before commercial use.

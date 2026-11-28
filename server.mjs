@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {createIntegrations} from './integrations.mjs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -12,7 +13,8 @@ export function validDate(s) {
 export function normalize(m) {
   return {id:m.id,competition:m.competition,area:m.area,utcDate:m.utcDate,status:m.status,minute:m.minute??null,home:m.homeTeam,away:m.awayTeam,score:m.score?.fullTime??{},halfTime:m.score?.halfTime??{},goals:m.goals??[],lineups:{home:m.homeTeam?.lineup??[],away:m.awayTeam?.lineup??[]},venue:m.venue??null,matchday:m.matchday??null,lastUpdated:m.lastUpdated??null,referees:m.referees??[],bookings:m.bookings??[],substitutions:m.substitutions??[],formations:{home:m.homeTeam?.formation,away:m.awayTeam?.formation},statistics:{home:m.homeTeam?.statistics,away:m.awayTeam?.statistics},live:live.has(m.status)};
 }
-export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetch}={}) {
+export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetch,sportsKey=process.env.API_FOOTBALL_KEY,serperKey=process.env.SERPER_API_KEY,routerKey=process.env.OPENROUTER_API_KEY}={}) {
+  const extras=createIntegrations({sportsKey,serperKey,routerKey,fetcher});
   async function provider(path,ttl,unfold=false) {
     if(!token) throw Object.assign(new Error('Live data is not configured. Add FOOTBALL_DATA_TOKEN on the server.'),{status:503});
     const key=token+'|'+path+'|'+unfold, hit=cache.get(key);
@@ -32,7 +34,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
     try{
       const u=new URL(req.url,'http://localhost');
       if(req.method!=='GET') return json(405,{error:'Method not allowed'});
-      if(u.pathname==='/api/status') return json(200,{configured:!!token,provider:'football-data.org'});
+      if(u.pathname==='/api/status') return json(200,{configured:!!token,provider:'football-data.org',integrations:extras.configured});
       if(u.pathname==='/api/matches'){
         const date=u.searchParams.get('date');
         if(!validDate(date)) return json(400,{error:'Invalid date'});
@@ -45,6 +47,9 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       }
       const detail=u.pathname.match(/^\/api\/matches\/(\d+)$/);
       if(detail) return json(200,normalize(await provider('/matches/'+detail[1],60000,true)));
+      const rich=u.pathname.match(/^\/api\/matches\/(\d+)\/(rich|preview|news)$/);
+      if(rich){const m=normalize(await provider('/matches/'+rich[1],60000,true));if(rich[2]==='rich')return json(200,await extras.details(m));if(rich[2]==='preview')return json(200,await extras.preview(m,u.searchParams.get('lang')==='am'?'am':'en'));return json(200,await extras.news((m.home?.name||'')+' '+(m.away?.name||'')+' football news'));}
+      if(u.pathname==='/api/news')return json(200,await extras.news());
       const standings=u.pathname.match(/^\/api\/standings\/(\d+|[A-Z0-9]{2,5})$/);
       if(standings) return json(200,await provider('/competitions/'+standings[1]+'/standings',300000));
       const h2h=u.pathname.match(/^\/api\/matches\/(\d+)\/head2head$/);
