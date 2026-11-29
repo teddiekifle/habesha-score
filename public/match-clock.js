@@ -39,3 +39,23 @@ export function liveMatchClock(match,now=Date.now(),snapshot=null){
   const gameSeconds=elapsed<45*60?elapsed:elapsed-15*60;
   return {label:'~'+(gameSeconds>=90*60?'90+'+fmt(gameSeconds-90*60):fmt(gameSeconds)),estimated:true};
 }
+
+// Keep the visible game clock monotonic while a match remains in the same live period.
+// A lower provider reading is shown as a synchronization note, not as a backwards jump.
+function clockSeconds(label){
+  const m=String(label||'').match(/^~?(\d+)(?:\+(\d+)(?::(\d+))?|:(\d+)|′)$/);
+  if(!m)return null;
+  return Number(m[1])*60+(m[2]?Number(m[2])*60+Number(m[3]||0):Number(m[4]||0));
+}
+export function monotonicClock(match,value,previous=null){
+  if(!active(match)||!value)return {value,state:null};
+  const confirmedBreak=!value.estimated&&['HT','PEN','ET'].includes(value.label);
+  if(confirmedBreak)return {value,state:null};
+  const n=clockSeconds(value.label);
+  if(n==null)return {value,state:previous};
+  if(previous&&n<previous.seconds){
+    const label='~'+(previous.seconds>=90*60&&match.status!=='EXTRA_TIME'?'90+'+fmt(previous.seconds-90*60):fmt(previous.seconds));
+    return {value:{label,estimated:true,correction:value.label},state:previous};
+  }
+  return {value,state:{seconds:n}};
+}
