@@ -34,3 +34,11 @@ test('standings fills missing form from finished league results in chronological
  const m=(id,date,h,a,status='FINISHED')=>({id,utcDate:date,status,homeTeam:{id:1,name:'A'},awayTeam:{id:2,name:'B'},score:{fullTime:{home:h,away:a}}});
  return Response.json({matches:[m(3,'2026-09-03',0,1),m(1,'2026-09-01',2,1),m(2,'2026-09-02',1,1),m(4,'2026-09-04',1,0,'IN_PLAY')]});
 },async base=>{const d=await(await fetch(base+'/api/standings/PL')).json();assert.equal(d.standings[0].table[0].form,'W,D,L');assert.equal(d.standings[0].table[1].form,'L,D,W')}));
+test('date feed reconciles contradictory batch state and excludes overdue scheduled from upcoming',()=>server('status-reconcile',async(url)=>{
+ const now=Date.now(),kickoff=new Date(now-3600000).toISOString(),old=new Date(now-7200000).toISOString(),fresh=new Date(now-1000).toISOString();
+ const base={utcDate:kickoff,lastUpdated:old,status:'TIMED',score:{fullTime:{home:null,away:null}}};
+ if(url.includes('ids='))return Response.json({matches:[{...base,id:101,status:'IN_PLAY',lastUpdated:fresh,score:{fullTime:{home:1,away:0}}},{...base,id:102,status:'FINISHED',lastUpdated:fresh,score:{fullTime:{home:2,away:1}}}]});
+ if(url.endsWith('/matches/101'))return Response.json({...base,id:101,status:'TIMED'});
+ if(url.endsWith('/matches/103'))return Response.json({...base,id:103});
+ return Response.json({matches:[{...base,id:101},{...base,id:102},{...base,id:103}]});
+},async base=>{const day=new Date(Date.now()-3600000+10800000).toISOString().slice(0,10);const d=await(await fetch(base+'/api/matches?date='+day)).json();assert.deepEqual(d.matches.map(x=>x.category),['live','finished','pending']);assert.equal(d.pendingCount,1);assert.equal(d.matches[0].score.home,1)}));

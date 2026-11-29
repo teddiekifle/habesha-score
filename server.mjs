@@ -26,8 +26,29 @@ export function leagueForm(standings,matches){
   }
   return {...standings,standings:(standings.standings||[]).map(group=>({...group,table:(group.table||[]).map(row=>{const recent=(results.get(row.team?.id)||[]).slice(-5);return recent.length?{...row,form:recent.map(x=>x.outcome).join(','),recentForm:recent}:row})}))};
 }
+const terminal=new Set(['FINISHED','AWARDED','CANCELLED','POSTPONED','SUSPENDED']);
+const scheduled=new Set(['TIMED','SCHEDULED']);
+export function reconcileMatch(base,fresh){
+  if(!fresh||fresh.id!==base.id)return base;
+  const a=Date.parse(base.lastUpdated||''),b=Date.parse(fresh.lastUpdated||'');
+  if(Number.isFinite(a)&&Number.isFinite(b)&&b<a)return base;
+  if((terminal.has(base.status)||live.has(base.status))&&scheduled.has(fresh.status)&&!(Number.isFinite(a)&&Number.isFinite(b)&&b>a))return base;
+  return {...base,...fresh,score:fresh.score??base.score};
+}
+export function matchCategory(m,now=Date.now()){
+  const kickoff=Date.parse(m.utcDate),updated=Date.parse(m.lastUpdated||'');
+  if(['FINISHED','AWARDED'].includes(m.status))return 'finished';
+  if(terminal.has(m.status))return 'other';
+  if(scheduled.has(m.status))return Number.isFinite(kickoff)&&kickoff>now?'upcoming':'pending';
+  if(live.has(m.status)){
+    if(Number.isFinite(kickoff)&&now-kickoff>3*3600000&&(!Number.isFinite(updated)||now-updated>90*60000))return 'pending';
+    return 'live';
+  }
+  return 'other';
+}
 export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetch,sportsKey=process.env.API_FOOTBALL_KEY,rapidKey=process.env.RAPIDAPI_FOOTBALL_KEY,sportmonksKey=process.env.SPORTMONKS_API_TOKEN,sportsMode=process.env.API_FOOTBALL_PROVIDER,serperKey=process.env.SERPER_API_KEY,routerKey=process.env.OPENROUTER_API_KEY}={}) {
   const extras=createIntegrations({sportsKey,rapidKey,sportmonksKey,sportsMode,serperKey,routerKey,fetcher});
+  const observed=new Map();let lastSweep=0;
   async function provider(path,ttl,unfold=false) {
     if(!token) throw Object.assign(new Error('Live data is not configured. Add FOOTBALL_DATA_TOKEN on the server.'),{status:503});
     const key=token+'|'+path+'|'+unfold, hit=cache.get(key);
@@ -56,10 +77,28 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
         const next=new Date(Date.parse(date)+86400000).toISOString().slice(0,10);
         const data=await provider('/matches?dateFrom='+prev+'&dateTo='+next,60000);
         const local=(x)=>new Date(Date.parse(x)+10800000).toISOString().slice(0,10);
-        return json(200,{matches:(data.matches??[]).filter(m=>local(m.utcDate)===date).map(normalize),updatedAt:new Date().toISOString()});
+        const now=Date.now();
+        let rows=(data.matches??[]).filter(m=>m.utcDate&&local(m.utcDate)===date).map(m=>reconcileMatch(m,observed.get(m.id)));
+        const active=rows.filter(m=>Number.isInteger(m.id)&&!terminal.has(m.status)&&Date.parse(m.utcDate)<=now);
+        // The range feed may lag behind match-specific resources. Batch IDs first, then verify a bounded rotation of unresolved fixtures.
+        if(active.length){
+          for(let i=0;i<Math.min(active.length,100);i+=25){
+            try{const ids=active.slice(i,i+25).map(m=>m.id).sort((a,b)=>a-b).join(',');const batch=await provider('/matches?ids='+ids,60000);
+              for(const m of batch.matches??[]){const base=rows.find(x=>x.id===m.id);if(base)observed.set(m.id,{...reconcileMatch(base,m),_checked:observed.get(m.id)?._checked??0});}
+            }catch{}
+          }
+          rows=rows.map(m=>reconcileMatch(m,observed.get(m.id)));
+          if(now-lastSweep>=60000){lastSweep=now;
+            const due=rows.filter(m=>active.some(x=>x.id===m.id)&&!terminal.has(m.status)).sort((a,b)=>(observed.get(a.id)?._checked??0)-(observed.get(b.id)?._checked??0)).slice(0,3);
+            await Promise.allSettled(due.map(async m=>{try{const d=await provider('/matches/'+m.id,60000);observed.set(m.id,{...reconcileMatch(m,d),_checked:now})}catch{observed.set(m.id,{...m,_checked:now})}}));
+          }
+          rows=rows.map(m=>reconcileMatch(m,observed.get(m.id)));
+        }
+        if(observed.size>1000)for(const key of observed.keys()){observed.delete(key);if(observed.size<=800)break}
+        return json(200,{matches:rows.map(m=>({...normalize(m),category:matchCategory(m,now)})),pendingCount:rows.filter(m=>matchCategory(m,now)==='pending').length,updatedAt:new Date().toISOString()});
       }
       const detail=u.pathname.match(/^\/api\/matches\/(\d+)$/);
-      if(detail) return json(200,normalize(await provider('/matches/'+detail[1],60000,true)));
+      if(detail){const data=await provider('/matches/'+detail[1],60000,true);const prev=observed.get(data.id);const m=prev?reconcileMatch(prev,data):data;observed.set(m.id,m);return json(200,{...normalize(m),category:matchCategory(m)})}
       const rich=u.pathname.match(/^\/api\/matches\/(\d+)\/(rich|preview|news)$/);
       if(rich){const m=normalize(await provider('/matches/'+rich[1],60000,true));if(rich[2]==='rich')return json(200,await extras.details(m));if(rich[2]==='preview')return json(200,await extras.preview(m,u.searchParams.get('lang')==='am'?'am':'en'));return json(200,await extras.news((m.home?.name||'')+' '+(m.away?.name||'')+' football news'));}
       if(u.pathname==='/api/news')return json(200,await extras.news());
