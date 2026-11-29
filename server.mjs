@@ -13,6 +13,19 @@ export function validDate(s) {
 export function normalize(m) {
   return {id:m.id,competition:m.competition,area:m.area,utcDate:m.utcDate,status:m.status,minute:m.minute??null,home:m.homeTeam,away:m.awayTeam,score:m.score?.fullTime??{},halfTime:m.score?.halfTime??{},goals:m.goals??[],lineups:{home:m.homeTeam?.lineup??[],away:m.awayTeam?.lineup??[]},venue:m.venue??null,matchday:m.matchday??null,lastUpdated:m.lastUpdated??null,referees:m.referees??[],bookings:m.bookings??[],substitutions:m.substitutions??[],formations:{home:m.homeTeam?.formation,away:m.awayTeam?.formation},statistics:{home:m.homeTeam?.statistics,away:m.awayTeam?.statistics},live:live.has(m.status)};
 }
+export function leagueForm(standings,matches){
+  const results=new Map(),seen=new Set();
+  for(const m of [...matches].sort((a,b)=>String(a.utcDate).localeCompare(String(b.utcDate)))){
+    if(m.status!=='FINISHED'||!m.utcDate||seen.has(m.id))continue;
+    const h=m.homeTeam?.id,a=m.awayTeam?.id,hs=m.score?.fullTime?.home,as=m.score?.fullTime?.away;
+    if(!h||!a||!Number.isFinite(hs)||!Number.isFinite(as))continue;
+    if(m.id!=null)seen.add(m.id);
+    for(const [id,outcome] of [[h,hs===as?'D':hs>as?'W':'L'],[a,hs===as?'D':as>hs?'W':'L']]){
+      const items=results.get(id)||[];items.push({outcome,date:m.utcDate,opponent:id===h?m.awayTeam?.name:m.homeTeam?.name,score:hs+'–'+as});results.set(id,items);
+    }
+  }
+  return {...standings,standings:(standings.standings||[]).map(group=>({...group,table:(group.table||[]).map(row=>{const recent=(results.get(row.team?.id)||[]).slice(-5);return recent.length?{...row,form:recent.map(x=>x.outcome).join(','),recentForm:recent}:row})}))};
+}
 export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetch,sportsKey=process.env.API_FOOTBALL_KEY,rapidKey=process.env.RAPIDAPI_FOOTBALL_KEY,sportmonksKey=process.env.SPORTMONKS_API_TOKEN,sportsMode=process.env.API_FOOTBALL_PROVIDER,serperKey=process.env.SERPER_API_KEY,routerKey=process.env.OPENROUTER_API_KEY}={}) {
   const extras=createIntegrations({sportsKey,rapidKey,sportmonksKey,sportsMode,serperKey,routerKey,fetcher});
   async function provider(path,ttl,unfold=false) {
@@ -51,7 +64,20 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       if(rich){const m=normalize(await provider('/matches/'+rich[1],60000,true));if(rich[2]==='rich')return json(200,await extras.details(m));if(rich[2]==='preview')return json(200,await extras.preview(m,u.searchParams.get('lang')==='am'?'am':'en'));return json(200,await extras.news((m.home?.name||'')+' '+(m.away?.name||'')+' football news'));}
       if(u.pathname==='/api/news')return json(200,await extras.news());
       const standings=u.pathname.match(/^\/api\/standings\/(\d+|[A-Z0-9]{2,5})$/);
-      if(standings) return json(200,await provider('/competitions/'+standings[1]+'/standings',300000));
+      if(standings){
+        const data=await provider('/competitions/'+standings[1]+'/standings',300000);
+        const missing=(data.standings||[]).some(g=>g.type==='TOTAL'&&(g.table||[]).some(t=>!t.form));
+        if(!missing)return json(200,data);
+        try{
+          const season=data.season?.startDate;
+          const today=new Date().toISOString().slice(0,10);
+          const from=validDate(season)?season:new Date(Date.parse(today)-180*86400000).toISOString().slice(0,10);
+          const until=validDate(data.season?.endDate)&&data.season.endDate<today?data.season.endDate:today;
+          if(from>until)return json(200,data);
+          const fixtures=await provider('/competitions/'+standings[1]+'/matches?status=FINISHED&dateFrom='+from+'&dateTo='+until,300000);
+          return json(200,leagueForm(data,fixtures.matches??[]));
+        }catch{return json(200,data)}
+      }
       const h2h=u.pathname.match(/^\/api\/matches\/(\d+)\/head2head$/);
       if(h2h){const d=await provider('/matches/'+h2h[1]+'/head2head?limit=10',300000);return json(200,{matches:(d.matches??[]).map(normalize),aggregates:d.aggregates??null});}
       if(u.pathname==='/api/competitions'){const d=await provider('/competitions',3600000);return json(200,{competitions:d.competitions??[]});}

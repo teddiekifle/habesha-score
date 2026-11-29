@@ -28,3 +28,9 @@ test('competition, team, player and head-to-head endpoints',()=>server('director
   assert.equal((await get('/manifest.webmanifest')).display,'standalone');
   assert.equal((await fetch(base+'/sw.js')).status,200);
 }));
+test('standings fills missing form from finished league results in chronological order',()=>server('form-table-test',async url=>{
+ if(url.includes('/standings'))return Response.json({season:{startDate:'2026-08-01'},standings:[{type:'TOTAL',table:[{team:{id:1},form:null},{team:{id:2},form:null}]}]});
+ assert.match(url,/competitions\/PL\/matches\?status=FINISHED/);
+ const m=(id,date,h,a,status='FINISHED')=>({id,utcDate:date,status,homeTeam:{id:1,name:'A'},awayTeam:{id:2,name:'B'},score:{fullTime:{home:h,away:a}}});
+ return Response.json({matches:[m(3,'2026-09-03',0,1),m(1,'2026-09-01',2,1),m(2,'2026-09-02',1,1),m(4,'2026-09-04',1,0,'IN_PLAY')]});
+},async base=>{const d=await(await fetch(base+'/api/standings/PL')).json();assert.equal(d.standings[0].table[0].form,'W,D,L');assert.equal(d.standings[0].table[1].form,'L,D,W')}));
