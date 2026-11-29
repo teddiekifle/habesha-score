@@ -12,19 +12,35 @@ export function mapRich(f){
   const stats=id=>Object.fromEntries((f.statistics?.find(x=>x.team?.id===id)?.statistics||[]).filter(x=>x.value!=null).map(x=>[x.type,x.value]));
   const lineup=id=>f.lineups?.find(x=>x.team?.id===id);
   const players=id=>(lineup(id)?.startXI||[]).map(({player:p})=>({name:p.name,shirtNumber:p.number,position:p.pos,grid:p.grid,photo:p.id?'https://media.api-sports.io/football/players/'+p.id+'.png':null,providerPlayerId:p.id}));
-  return {source:'API-Football',fixtureId:f.fixture?.id,statistics:{home:stats(home),away:stats(away)},lineups:{home:players(home),away:players(away)},formations:{home:lineup(home)?.formation,away:lineup(away)?.formation},events:(f.events||[]).map(x=>({minute:x.time?.elapsed,extra:x.time?.extra,team:x.team?.name,player:x.player?.name,type:x.type,detail:x.detail,assist:x.assist?.name})),substitutes:{home:(lineup(home)?.substitutes||[]).map(x=>x.player),away:(lineup(away)?.substitutes||[]).map(x=>x.player)}};
+  return {source:'API-Football',fixtureId:f.fixture?.id,providerMinute:Number.isFinite(f.fixture?.status?.elapsed)?f.fixture.status.elapsed:null,providerExtra:f.fixture?.status?.extra??null,providerPhase:f.fixture?.status?.short??null,statistics:{home:stats(home),away:stats(away)},lineups:{home:players(home),away:players(away)},formations:{home:lineup(home)?.formation,away:lineup(away)?.formation},events:(f.events||[]).map(x=>({minute:x.time?.elapsed,extra:x.time?.extra,team:x.team?.name,player:x.player?.name,type:x.type,detail:x.detail,assist:x.assist?.name})),substitutes:{home:(lineup(home)?.substitutes||[]).map(x=>x.player),away:(lineup(away)?.substitutes||[]).map(x=>x.player)}};
 }
-export function createIntegrations({sportsKey,serperKey,routerKey,fetcher=fetch}){
+export function sportmonksCandidate(f){
+  const home=f.participants?.find(t=>t.meta?.location==='home'),away=f.participants?.find(t=>t.meta?.location==='away');
+  const date=f.starting_at_timestamp?new Date(f.starting_at_timestamp*1000).toISOString():f.starting_at?.replace(' ','T')+'Z';
+  return {fixture:{id:f.id,date},teams:{home,away}};
+}
+export function mapSportmonks(f){
+  const candidate=sportmonksCandidate(f),home=candidate.teams.home?.id,away=candidate.teams.away?.id;
+  const stats=id=>Object.fromEntries((f.statistics||[]).filter(x=>x.participant_id===id&&x.data?.value!=null&&x.type?.name).map(x=>[x.type.name,x.data.value]));
+  const formation=id=>(f.formations||[]).find(x=>x.participant_id===id)?.formation;
+  const players=(id,type)=>(f.lineups||[]).filter(x=>x.team_id===id&&x.type_id===type).sort((a,b)=>(a.formation_position??99)-(b.formation_position??99)).map(x=>({name:x.player_name||x.player?.display_name||x.player?.name,shirtNumber:x.jersey_number,position:x.position?.name,photo:x.player?.image_path,providerPlayerId:x.player_id,number:x.jersey_number}));
+  const period=(f.periods||[]).find(p=>p.ticking&&p.has_timer!==false&&Number.isFinite(p.minutes));
+  return {source:'Sportmonks',fixtureId:f.id,providerMinute:period?.minutes??null,providerSeconds:period?.seconds??null,providerPhase:period?String(period.type_id):null,statistics:{home:stats(home),away:stats(away)},lineups:{home:players(home,11),away:players(away,11)},formations:{home:formation(home),away:formation(away)},events:(f.events||[]).map(x=>({minute:x.minute,extra:x.extra_minute,team: (f.participants||[]).find(t=>t.id===x.participant_id)?.name,player:x.player_name,type:x.type?.name||'Event',detail:x.info||x.addition||x.type?.name})),substitutes:{home:players(home,12),away:players(away,12)}};
+}
+export function createIntegrations({sportsKey,rapidKey,sportmonksKey,sportsMode='direct',serperKey,routerKey,fetcher=fetch}){
   const cache=new Map(),pending=new Map(),usage=new Map();
-  const configured={sports:!!sportsKey,news:!!serperKey,ai:!!routerKey};
+  const useRapid=!!rapidKey||sportsMode==='rapidapi';const activeKey=useRapid?(rapidKey||sportsKey):sportsKey;const configured={sports:!!(sportmonksKey||activeKey),sportsMode:sportmonksKey?'sportmonks':useRapid?'rapidapi':'direct',news:!!serperKey,ai:!!routerKey};
   function reserve(provider,max){const day=new Date().toISOString().slice(0,10);const k=provider+'|'+day;const n=usage.get(k)||0;if(n>=max)throw err('Daily '+provider+' request budget reached. Try again tomorrow.',429);usage.set(k,n+1)}
   async function request(provider,key,ttl,max,url,options){
     const k=provider+'|'+key,hit=cache.get(k);if(hit&&Date.now()-hit.at<ttl)return hit.value;if(pending.has(k))return pending.get(k);
-    const job=(async()=>{reserve(provider,max);const r=await fetcher(url,{...options,signal:AbortSignal.timeout(20000)});if(!r.ok)throw err(provider+' service unavailable ('+r.status+').',r.status===429?429:502);const d=await r.json();if(d.errors&&(Array.isArray(d.errors)?d.errors.length:Object.keys(d.errors).length))throw err(provider+' returned a coverage, account or quota restriction.',502);if(cache.size>=500)cache.delete(cache.keys().next().value);cache.set(k,{at:Date.now(),value:d});return d})();
+    const job=(async()=>{reserve(provider,max);const r=await fetcher(url,{...options,signal:AbortSignal.timeout(20000)});if(!r.ok)throw err(provider+(r.status===401||r.status===403?' rejected access ('+r.status+'). Check provider key, subscription and season access.':' service unavailable ('+r.status+').'),r.status===429?429:502);const d=await r.json();if(d.errors&&(Array.isArray(d.errors)?d.errors.length:Object.keys(d.errors).length))throw err(provider+' returned a coverage, account or quota restriction.',502);if(cache.size>=500)cache.delete(cache.keys().next().value);cache.set(k,{at:Date.now(),value:d});return d})();
     pending.set(k,job);try{return await job}finally{pending.delete(k)}
   }
-  const sports=(path,ttl)=>{if(!sportsKey)throw err('Add API_FOOTBALL_KEY on Render to enable detailed match data.');return request('API-Football',path,ttl,80,'https://v3.football.api-sports.io/'+path,{headers:{'x-apisports-key':sportsKey}})};
+  const sports=(path,ttl)=>{if(!activeKey)throw err('Configure API_FOOTBALL_KEY (direct) or RAPIDAPI_FOOTBALL_KEY (RapidAPI) on Render.');const base=useRapid?'https://api-football-v1.p.rapidapi.com/v3/':'https://v3.football.api-sports.io/';const headers=useRapid?{'x-rapidapi-key':activeKey,'x-rapidapi-host':'api-football-v1.p.rapidapi.com'}:{'x-apisports-key':activeKey};return request('API-Football',path,ttl,80,base+path,{headers})};
+  const sm=(path,ttl)=>request('Sportmonks',path,ttl,200,'https://api.sportmonks.com/v3/football/'+path,{headers:{Authorization:sportmonksKey,Accept:'application/json'}});
+  async function smDetails(m){const date=new Date(m.utcDate).toISOString().slice(0,10);const options='include=participants&per_page=50';let found=null;const candidates=[];for(let page=1;page<=5;page++){const d=await sm('fixtures/date/'+date+'?'+options+'&page='+page,3600000);for(const item of d.data||[])candidates.push(sportmonksCandidate(item));if(!d.pagination?.has_more)break}found=findFixture(m,candidates);if(!found)throw err('No matching Sportmonks fixture. Check your league and season subscription.',404);const d=await sm('fixtures/'+found.fixture.id+'?include=participants;statistics.type;lineups.player;lineups.position;formations;events.type;periods',m.live?60000:1800000);if(!d.data)throw err('Sportmonks match information unavailable.',404);return mapSportmonks(d.data)}
   async function details(m){
+    if(sportmonksKey)return smDetails(m);
     const date=new Date(m.utcDate).toISOString().slice(0,10);
     const list=await sports('fixtures?date='+date,3600000);
     const f=findFixture(m,list.response||[]);if(!f)throw err('No unambiguous matching fixture in API-Football. Season or league coverage may be restricted.',404);

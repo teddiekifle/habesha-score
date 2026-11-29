@@ -47,3 +47,7 @@ Set these additional server secrets in Render's Environment Variables:
 - `OPENROUTER_API_KEY`: OpenRouter key (on-demand preview generated using match facts; free model router).
 
 Football-data.org remains the source of canonical IDs, fixtures and scores. API-Football fixtures are matched by both team names and kickoff time; ambiguous matches are rejected. Coverage and free-plan season limitations may prevent matching. The app never substitutes guessed statistics. In-memory caching and soft daily budgets (80 sports calls, 20 news requests, 25 AI requests per process) conserve usage; process restarts reset local counters and upstream quotas still apply. Do not expose API keys or commit .env. No paid models are selected. Serper credits may be limited depending on your account; monitor usage directly. News is linked, not republished in full. Verify provider permissions for displaying logos/photos before commercial use.
+
+## Version 4 — Sports provider options
+For Sportmonks, set `SPORTMONKS_API_TOKEN` in Render (not `API_FOOTBALL_KEY`). The backend uses Sportmonks when configured. A RapidAPI key can instead be set in `RAPIDAPI_FOOTBALL_KEY` (or set `API_FOOTBALL_PROVIDER=rapidapi` with the existing API-Football key). Keep all keys private.
+Form is computed from actual completed matches before kickoff. Match clock displays provider-reported minutes/seconds only, refreshing the live match view every minute. No fabricated elapsed time or statistics.
