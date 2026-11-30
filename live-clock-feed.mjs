@@ -1,5 +1,5 @@
 // Optional documented DataSportsAPI live board. One shared request for all viewers.
-// No scheduled-kickoff clock inference, and no per-match requests.
+// No scheduled-kickoff clock inference. Detailed requests share the daily budget.
 import {boundedJson} from './defensive.mjs';
 import {findFixture} from './integrations.mjs';
 
@@ -50,6 +50,28 @@ export function mapDataSportsLineups(d){
   }
   return {lineups,formations,substitutes,lineupSource:'DataSportsAPI'};
 }
+// Map actual recorded incidents; never synthesize a scorer or minute from the score.
+export function mapDataSportsEvents(rows,m){
+  const details={regular:'Goal',ownGoal:'Own goal',penalty:'Penalty',yellow:'Yellow card',secondYellow:'Second yellow card',red:'Red card',injury:'Injury'};
+  return (Array.isArray(rows)?rows:[]).filter(x=>x&&!x.rescinded&&['goal','card','substitution'].includes(x.type)&&['home','away'].includes(x.side)).map(x=>({
+    minute:Number.isInteger(x.minute)&&x.minute>=0&&x.minute<=180?x.minute:null,
+    extra:Number.isInteger(x.addedMinute)&&x.addedMinute>0?x.addedMinute:null,
+    team:m[x.side]?.name,player:x.type==='substitution'?x.playerIn?.name:x.player?.name||x.playerName||null,
+    type:x.type==='goal'?'Goal':x.type==='card'?'Card':'Substitution',
+    detail:x.type==='substitution'?(x.playerOut?.name?'For '+x.playerOut.name:'Substitution'):details[x.detail]||(x.type==='goal'?'Goal':'Card'),
+    assist:Array.isArray(x.assists)?x.assists.map(a=>a.name).filter(Boolean).join(', ')||null:null
+  }));
+}
+export function mapDataSportsStatistics(d){
+  const all=(Array.isArray(d?.periods)?d.periods:[]).find(p=>p.period==='all'),home={},away={};
+  for(const group of all?.groups||[])for(const x of group.items||[]){
+    if(typeof x.name!=='string'||!x.name.trim()||!Number.isFinite(x.home?.value)||!Number.isFinite(x.away?.value)||x.home.value<0||x.away.value<0)continue;
+    // Ratios represent successful attempts, not percentages. Keep them out of a simple comparison.
+    if(x.kind&&x.kind!=='value')continue;
+    home[x.name]=x.key==='ballPossession'?x.home.value+'%':x.home.value;away[x.name]=x.key==='ballPossession'?x.away.value+'%':x.away.value;
+  }
+  return Object.keys(home).length?{home,away}:null;
+}
 export function createLiveClockFeed({key,fetcher=fetch,now=Date.now}={}){
   let cache=null,pending=null,lastAttempt=-Infinity,day='',calls=0;
   const detailCache=new Map(),detailPending=new Map(),fixtureLinks=new Map();let minuteStart=0,minuteCount=0;
@@ -75,7 +97,7 @@ export function createLiveClockFeed({key,fetcher=fetch,now=Date.now}={}){
     }catch{return null;}})();
     detailPending.set(path,work);try{return await work}finally{detailPending.delete(path)}
   }
-  async function lineups(m){
+  async function fixtureId(m){
     const t=now(),kickoff=Date.parse(m.utcDate);
     if(!key||!Number.isFinite(kickoff)||kickoff-t>90*60000||t-kickoff>7*86400000||['CANCELLED','POSTPONED','SUSPENDED'].includes(m.status))return null;
     const linkKey=[m.id,m.utcDate,m.home?.name,m.away?.name].join('|');
@@ -93,8 +115,24 @@ export function createLiveClockFeed({key,fetcher=fetch,now=Date.now}={}){
     }
     if(!Number.isSafeInteger(id)||id<=0)return null;
     if(fixtureLinks.size>=500)fixtureLinks.delete(fixtureLinks.keys().next().value);fixtureLinks.set(linkKey,id);
+    return id;
+  }
+  async function lineups(m){
+    const id=await fixtureId(m);if(!id)return null;
     const result=await detail('fixtures/'+id+'/lineups',90000,21600000);
     return mapDataSportsLineups(result?.data);
+  }
+  async function events(m){
+    if(!m.live&&!['FINISHED','AWARDED','IN_PLAY','PAUSED','EXTRA_TIME','PENALTY_SHOOTOUT'].includes(m.status))return [];
+    const id=await fixtureId(m);if(!id)return [];
+    const result=await detail('fixtures/'+id+'/events',m.live?120000:1800000);
+    return mapDataSportsEvents(result?.data,m);
+  }
+  async function statistics(m){
+    if(!m.live&&!['FINISHED','AWARDED','IN_PLAY','PAUSED','EXTRA_TIME','PENALTY_SHOOTOUT'].includes(m.status))return null;
+    const id=await fixtureId(m);if(!id)return null;
+    const result=await detail('fixtures/'+id+'/statistics',m.live?300000:1800000);
+    return mapDataSportsStatistics(result?.data);
   }
   async function board(){
     if(!key)return null;
@@ -115,7 +153,7 @@ export function createLiveClockFeed({key,fetcher=fetch,now=Date.now}={}){
     })();
     return pending;
   }
-  return {configured:!!key,lineups,async enrich(matches){
+  return {configured:!!key,lineups,events,statistics,async enrich(matches){
     if(!key||!matches.some(m=>canRefreshClock(m,now())))return matches;
     const b=await board();
     return b?matches.map(m=>matchLiveClock(m,b.rows,b.at)):matches;

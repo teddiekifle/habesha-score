@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {matchLiveClock,createLiveClockFeed,mapDataSportsLineups} from '../live-clock-feed.mjs';
+import {matchLiveClock,createLiveClockFeed,mapDataSportsLineups,mapDataSportsEvents,mapDataSportsStatistics} from '../live-clock-feed.mjs';
 import {liveMatchClock} from '../public/match-clock.js';
 import {createServer} from '../server.mjs';
 const t=Date.parse('2026-11-30T19:15:00Z');
@@ -62,4 +62,31 @@ test('confirmed lineup fallback works an hour before kickoff and caches the corr
  await feed.lineups(upcoming);assert.equal(calls,2);
  assert.equal(mapDataSportsLineups({...lineup,confirmed:false}),null);
  assert.equal(mapDataSportsLineups({...lineup,home:{players:[]}}),null);
+});
+
+test('DataSportsAPI goal timeline preserves actual minute, scorer and side and excludes rescinded incidents',()=>{
+ const events=mapDataSportsEvents([{type:'goal',detail:'regular',side:'away',minute:18,playerName:'Milan scorer',assists:[{name:'Assist'}]},{type:'goal',side:'away',minute:21,rescinded:true},{type:'card',detail:'yellow',side:'home',minute:45,addedMinute:2,player:{name:'Home player'}},{type:'substitution',side:'home',minute:70,playerIn:{name:'New player'},playerOut:{name:'Previous player'}}],m);
+ assert.equal(events.length,3);assert.equal(events[0].minute,18);assert.equal(events[0].team,'Atalanta');assert.equal(events[0].player,'Milan scorer');assert.equal(events[0].type,'Goal');assert.equal(events[1].extra,2);assert.equal(events[2].detail,'For Previous player');
+ assert.deepEqual(mapDataSportsEvents([],m),[]);
+});
+test('DataSportsAPI statistics map match totals without inventing missing half or ratio data',()=>{
+ const x=mapDataSportsStatistics({periods:[{period:'period1',groups:[]},{period:'all',groups:[{items:[{key:'ballPossession',name:'Ball possession',kind:'value',home:{value:44},away:{value:56}},{key:'totalShots',name:'Shots',kind:'value',home:{value:3},away:{value:8}},{name:'Pass ratio',kind:'ratio',home:{value:10},away:{value:20}},{name:'Unavailable',home:{value:null},away:{value:2}}]}]}]});
+ assert.deepEqual(x,{home:{'Ball possession':'44%',Shots:3},away:{'Ball possession':'56%',Shots:8}});
+ assert.equal(mapDataSportsStatistics({periods:[{period:'period1',groups:[]}]}),null);
+});
+test('primary match rich event endpoint supplies real DataSportsAPI events even when all other providers lack coverage',async()=>{
+ const now=Date.now(),utcDate=new Date(now-30*60000).toISOString();
+ const raw={id:111,status:'IN_PLAY',utcDate,homeTeam:{name:'Cagliari Calcio'},awayTeam:{name:'AC Milan'},area:{name:'Italy'},score:{fullTime:{home:0,away:1}}};
+ const match={id:77,sport:'football',startTime:utcDate,home:{name:'Cagliari'},away:{name:'Milan'},league:{country:{name:'Italy'}}};
+ let eventsCalls=0,statsCalls=0,lineupCalls=0;
+ const s=createServer({token:'primary',sportmonksKey:'',sportsKey:'',rapidKey:'',highlightlyKey:'',clockKey:'clock',fetcher:async(url)=>{
+   if(url.includes('football-data.org'))return Response.json(raw);
+   if(url.includes('/fixtures/summary'))return Response.json({data:[match]});
+   if(url.endsWith('/77/events')){eventsCalls++;return Response.json({data:[{type:'goal',detail:'regular',side:'away',minute:18,playerName:'Actual scorer'}]})}
+   if(url.endsWith('/77/statistics'))statsCalls++;
+   if(url.endsWith('/77/lineups'))lineupCalls++;
+   return Response.json({data:[]});
+ }});
+ await new Promise(r=>s.listen(0,'127.0.0.1',r));
+ try{const base='http://127.0.0.1:'+s.address().port;const get=()=>fetch(base+'/api/matches/111/rich?view=events').then(r=>r.json());const a=await get(),b=await get();assert.equal(a.eventsSource,'DataSportsAPI');assert.equal(a.events[0].player,'Actual scorer');assert.equal(a.events[0].minute,18);assert.equal(a.coverageWarning,null);assert.deepEqual(a.events,b.events);assert.equal(eventsCalls,1);assert.equal(statsCalls,0);assert.equal(lineupCalls,0);}finally{await new Promise(r=>s.close(r))}
 });

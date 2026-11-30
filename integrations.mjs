@@ -247,7 +247,7 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,highlightly
       if(!base.events?.length&&other.events?.length){result.events=other.events;result.eventsSource='Highlightly'}
       if(!base.venue&&other.venue)result.venue=other.venue;return result;
     }catch(error){failure=error}}
-    if(base)return base;throw failure||err('Enhanced match data unavailable.');
+    if(base)return base;throw failure||err('Configure API_FOOTBALL_KEY, SPORTMONKS_API_TOKEN or HIGHLIGHTLY_API_KEY to retrieve enhanced match data.');
   }
   const ratingSnapshots=new Map();
   async function playerRatings(m){
@@ -262,7 +262,7 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,highlightly
       ratings=sportmonksRatings(result.data);phase=ratingPhase(result.data?.state?.developer_name||result.data?.state?.short_name)}catch{}
     }
     if(!ratings.length&&highlightlyKey){try{const r=await hl.ratings(m);ratings=r.ratings;rich=r.match;phase=ratingPhase(r.match.providerPhase)}catch{}}
-    if(!rich||!ratings.length)return {ratings:[],source:null,phase:'unknown',firstHalf:null,fullTime:null};
+    if(!rich||!ratings.length)return {ratings:[],source:null,phase:'unknown',firstHalf:null,fullTime:null,coverageWarning:'No actual player ratings supplied by the connected providers.'};
     const key=rich.source+'|'+rich.fixtureId;
     const result=retainRatingSnapshot(ratingSnapshots.get(key),ratings,phase);
     ratingSnapshots.set(key,{firstHalf:result.firstHalf,fullTime:result.fullTime});
