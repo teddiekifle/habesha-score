@@ -20,7 +20,7 @@ test('provider credential requests explicitly reject redirects',()=>withServer({
 test('upstream unexpected exception text is never revealed to clients',()=>withServer({token:'qa-redact',fetcher:async()=>{throw Object.assign(new Error('private diagnostic detail'),{status:502})}},async base=>{const r=await fetch(base+'/api/matches?date=2026-11-30');assert.equal(r.status,502);assert.doesNotMatch(await r.text(),/private diagnostic/)}));
 test('keyboard bypass, accessible status, and secure transport policy are declared',()=>withServer({token:'',fetcher:defaultFetch},async base=>{
  const r=await fetch(base);assert.equal(r.headers.get('strict-transport-security'),'max-age=31536000');
- const html=await r.text();assert.match(html,/href="#main-content">Skip to main content/);assert.match(html,/<main id="main-content" tabindex="-1">/);assert.match(html,/role="status" aria-live="polite"/);
+ const html=await r.text();assert.match(html,/href="#main-content"[^>]*>Skip to main content/);assert.match(html,/<main id="main-content" tabindex="-1">/);assert.match(html,/role="status" aria-live="polite"/);
  const js=await(await fetch(base+'/app.js')).text();assert.match(js,/aria-current/);assert.match(js,/aria-pressed/);assert.match(js,/th.scope='col'/);
  const css=await(await fetch(base+'/styles.css')).text();assert.match(css,/@media\(max-width:1024px\)\{\.top-nav\{display:none\}\.mobile-nav\{display:flex/);assert.match(css,/\.search-bar:focus-within/);
 }));

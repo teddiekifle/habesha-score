@@ -202,7 +202,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       }
       const player=u.pathname.match(/^\/api\/players\/(\d+)$/);
       if(player)return json(200,await provider('/persons/'+player[1],300000));
-      const files={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/match-clock.js':'match-clock.js','/fixture-order.js':'fixture-order.js','/icon.svg':'icon.svg','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js'};
+      const files={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/match-clock.js':'match-clock.js','/fixture-order.js':'fixture-order.js','/i18n.js':'i18n.js','/icon.svg':'icon.svg','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js'};
       const file=Object.hasOwn(files,u.pathname)?files[u.pathname]:null; if(!file)return json(404,{error:'Not found'});
       const types={html:'text/html; charset=utf-8',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webmanifest:'application/manifest+json'};
       const bytes=await readFile(new URL(file,root));

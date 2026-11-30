@@ -1,3 +1,4 @@
+import {translate} from './public/i18n.js';
 import {boundedJson,createWindowLimit,publicError} from './defensive.mjs';
 // All optional providers are called server-side, on demand. No credentials leave the server.
 const err=(message,status=503)=>publicError(message,status);
@@ -38,7 +39,15 @@ const afTeam=t=>({id:'af-'+t.id,name:t.name,shortName:t.name,crest:t.logo});
 export function afMatch(f){const status=phases[f.fixture?.status?.short]||'UNKNOWN';const competition=afLeague({league:f.league,country:{name:f.league.country},seasons:[{year:f.league.season,current:true}]});return {...mapRich(f),id:'af-'+f.fixture.id,competition,area:competition.area,home:afTeam(f.teams.home),away:afTeam(f.teams.away),utcDate:f.fixture.date,status,score:f.goals||{},halfTime:f.score?.halftime||{},live:livePhases.has(status),minute:f.fixture.status?.elapsed??null}}
 export function mergeFeeds(primary,secondary){return [...primary,...secondary.filter(m=>m&&!primary.some(p=>findFixture(p,[{fixture:{date:m.utcDate},teams:{home:m.home,away:m.away}}])))]}
 function answerText(d){const value=d?.choices?.[0]?.message?.content;if(typeof value==='string')return value.trim();if(Array.isArray(value))return value.filter(x=>x.type==='text'&&typeof x.text==='string').map(x=>x.text).join(' ').trim();return ''}
-export function standingsSnapshot(rows=[],asOf=null){
+export function standingsSnapshot(rows=[],asOf=null,lang='en'){
+  if(lang==='am'){
+    const lines=['## '+translate(lang,'Latest league standings (provider snapshot)')];
+    if(!rows.length)return lines.concat(translate(lang,'League standings unavailable.')).join('\n\n');
+    lines.push('ይህ ከመረጃ አቅራቢው '+(asOf?'በ '+asOf.slice(0,10)+' UTC':'በተገኘበት ጊዜ')+' የተገኘ የደረጃ ሰንጠረዥ ነው። ከጨዋታው በፊት የነበረ ሰንጠረዥ እንደሆነ አልተረጋገጠም፤ የዚህን ጨዋታ ውጤት ሊያካትት ይችላል።');
+    for(const t of rows)lines.push(t.team+'፦ ደረጃ '+(t.position??'–')+'፣ '+(t.points??'–')+' ነጥብ ከ '+(t.played??'–')+' ጨዋታዎች፣ የጎል ልዩነት '+(t.goalDifference??'–')+'።');
+    if(rows.length===2&&rows.every(t=>Number.isFinite(t.points))){const [a,b]=[...rows].sort((x,y)=>y.points-x.points);lines.push(a.points===b.points?'በዚህ ሰንጠረዥ ሁለቱም ቡድኖች እኩል ነጥብ አላቸው።':a.team+' ከ '+b.team+' በ '+(a.points-b.points)+' ነጥብ ይበልጣል።')}
+    return lines.join('\n\n');
+  }
   const lines=['## Latest league standings (provider snapshot)'];
   if(!rows.length)return lines.concat('League standings unavailable.').join('\n\n');
   lines.push('These are the standings returned by the provider'+(asOf?' when retrieved '+asOf.slice(0,10)+' UTC':' at the time of retrieval')+'. They are not a verified pre-kickoff table, and may already include the result of this match.');
@@ -46,7 +55,21 @@ export function standingsSnapshot(rows=[],asOf=null){
   if(rows.length===2&&rows.every(t=>Number.isFinite(t.points))){const [a,b]=[...rows].sort((x,y)=>y.points-x.points);lines.push(a.points===b.points?'Both teams have the same number of points in this snapshot.':a.team+' has '+(a.points-b.points)+' more points than '+b.team+' in this snapshot.')}
   return lines.join('\n\n');
 }
-export function factualReport(f){
+export function factualReport(f,lang='en'){
+  if(lang==='am'){
+    const tr=v=>translate(lang,v),score=f.score;
+    const lines=['## '+tr('Match overview'),f.home+' ከ '+f.away+' · '+tr(f.competition||'Football'),'ሁኔታ፦ '+tr(String(f.status||'UNKNOWN').replaceAll('_',' '))+(Number.isFinite(score?.home)&&Number.isFinite(score?.away)?' · ውጤት፦ '+score.home+'–'+score.away:' · ውጤት አልቀረበም')+'።'];
+    if(Number.isFinite(f.halfTime?.home)&&Number.isFinite(f.halfTime?.away))lines.push('የዕረፍት ውጤት፦ '+f.halfTime.home+'–'+f.halfTime.away+'።');
+    if(f.venue)lines.push('ስታዲየም፦ '+f.venue+'።');
+    if(f.events?.length||f.goals?.length){lines.push('## '+tr(f.events?.length?'Recorded match events':'Recorded goals'));for(const x of f.events?.length?f.events:f.goals)lines.push([x.minute!=null?x.minute+(x.extra?'+'+x.extra:'')+'′':null,tr(x.type),x.player,x.team,tr(x.detail)].filter(Boolean).join(' · '))}
+    lines.push('## '+tr('Recent form'));
+    for(const t of f.recentForm||[]){let w=0,d=0,l=0,gf=0,ga=0;const results=[];for(const r of t.results||[]){const home=r.home===t.team;if(!home&&r.away!==t.team)continue;const a=home?r.score?.home:r.score?.away,b=home?r.score?.away:r.score?.home;if(!Number.isFinite(a)||!Number.isFinite(b))continue;gf+=a;ga+=b;if(a>b)w++;else if(a===b)d++;else l++;results.push(r.home+' '+r.score.home+'–'+r.score.away+' '+r.away)}lines.push(t.team+'፦ '+(results.length?results.length+' ጨዋታዎች፣ '+w+' አሸነፈ፣ '+d+' አቻ፣ '+l+' ተሸነፈ፤ '+gf+' ጎሎች አስቆጠረ፣ '+ga+' ተቆጠረበት። '+results.join('; '):'የቅርብ ውጤቶች አልተገኙም።'))}
+    if(!(f.recentForm||[]).length)lines.push('የቅርብ ውጤቶች አልተገኙም።');
+    lines.push(standingsSnapshot(f.standings,f.standingsRetrievedAt,lang),'## '+tr('Head-to-head'));
+    if(f.headToHead?.length)for(const r of f.headToHead)lines.push(r.home+' '+r.score.home+'–'+r.score.away+' '+r.away+' ('+String(r.date).slice(0,10)+')።');else lines.push('ቀደምት ግንኙነቶች አልተገኙም።');
+    lines.push('## '+tr('What to watch'),f.formations?.home||f.formations?.away?'የቀረቡ አሰላለፎች፦ '+(f.formations?.home||'አልተገኘም')+' ከ '+(f.formations?.away||'አልተገኘም'):'የተረጋገጠ አሰላለፍና የጨዋታ ስልት መረጃ አልተገኘም።','ይህ ሪፖርት የተገኙትን መረጃዎች ብቻ ያጠቃልላል። ያልቀረበ ስታቲስቲክስ ወይም የጨዋታ ስልት አይጨመርም።');
+    return lines.join('\n\n');
+  }
   const lines=['## Match overview',f.home+' vs '+f.away+' · '+(f.competition||'Football'), 'Status: '+(f.status||'Not reported')+(Number.isFinite(f.score?.home)&&Number.isFinite(f.score?.away)?' · Score: '+f.score.home+'–'+f.score.away:' · Score not reported')+'.'];
   if(Number.isFinite(f.halfTime?.home)&&Number.isFinite(f.halfTime?.away))lines.push('Half-time: '+f.halfTime.home+'–'+f.halfTime.away+'.');
   if(f.venue)lines.push('Venue: '+f.venue+'.');
@@ -100,13 +123,13 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,sportsMode=
     const facts={competition:m.competition?.name,home:m.home?.name,away:m.away?.name,kickoff:m.utcDate,status:m.status,score:m.score,halfTime:m.halfTime,venue:m.venue,matchday:m.matchday,minute:m.minute,goals:(m.goals||[]).slice(0,20).map(g=>({minute:g.minute,player:g.scorer?.name,team:g.team?.name})),...context};
     const coverage={recentForm:(context.recentForm||[]).some(x=>x.results?.length),headToHead:!!context.headToHead?.length,standings:!!context.standings?.length,statistics:!!context.statistics,events:!!context.events?.length||!!m.goals?.length,venue:!!(context.venue||m.venue)};
     const result=(text,source,extra={})=>({text,source,coverage,generatedAt:new Date().toISOString(),...extra});
-    const fallback=()=>result(factualReport(facts),'Data-based report (AI unavailable)',{fallback:true,note:'The AI provider returned no usable analysis. This report uses available match records instead.'});
+    const fallback=()=>result(factualReport(facts,lang),translate(lang,'Data-based report (AI unavailable)'),{fallback:true,note:translate(lang,'The AI provider returned no usable analysis. This report uses available match records instead.')});
     if(!routerKey)return fallback();
-    const base='report-v5|'+m.id+'|'+lang+'|'+m.status+'|'+JSON.stringify(m.score);
+    const base='report-v6|'+m.id+'|'+lang+'|'+m.status+'|'+JSON.stringify(m.score);
     const prompt='Write a professional football report in '+(lang==='am'?'Amharic':'English')+' using supplied facts only. Aim for 350–500 words if evidence permits. Use headings: Match overview, Recent form, Head-to-head, Recorded match events (venue, goals, scorers and minute when actually supplied), Tactical observations, Key takeaways. Distinguish evidence from interpretation. Do not discuss league table positions, points, points gaps, remaining fixtures or hypothetical changes to standings. A separate deterministic standings section is provided by the app; no pre-kickoff table is supplied. Never infer one. Never invent missing statistics, lineups, injuries, results or quotes; mention missing evidence briefly. Do not provide betting advice. Output only the finished report.';
     const {standings,standingsRetrievedAt,...modelFacts}=facts;
-    const officialTable=standingsSnapshot(standings,standingsRetrievedAt);
-    const safeReport=d=>{const resultText=answerText(d);if(lang!=='am'&&/(?:\d+\s*(?:points?|pts|fixtures remaining|games remaining)|(?:points?|pts)\s+(?:lead|gap)|(?:top|second|third)\s+(?:of the table|place)|pre[- ]kickoff\s+standings)/i.test(resultText))return fallback();return result(resultText+'\n\n'+officialTable,'AI-generated match report')};
+    const officialTable=standingsSnapshot(standings,standingsRetrievedAt,lang);
+    const safeReport=d=>{const resultText=answerText(d);if(lang==='am'&&!/[\u1200-\u137f]/u.test(resultText))return fallback();if(lang!=='am'&&/(?:\d+\s*(?:points?|pts|fixtures remaining|games remaining)|(?:points?|pts)\s+(?:lead|gap)|(?:top|second|third)\s+(?:of the table|place)|pre[- ]kickoff\s+standings)/i.test(resultText))return fallback();return result(resultText+'\n\n'+officialTable,translate(lang,'AI-generated match report'))};
     const call=(suffix,p,tokens)=>request('OpenRouter',base+suffix,900000,25,'https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+routerKey,'Content-Type':'application/json','X-Title':'Habesha Score'},body:JSON.stringify({model:'openrouter/free',max_tokens:tokens,temperature:0.3,reasoning:{effort:'none'},messages:[{role:'system',content:p},{role:'user',content:JSON.stringify(modelFacts)}]})});
     try{const d=await call('|full',prompt,3000);return safeReport(d)}catch(first){
       if(first.message==='AI model returned no visible text.'){try{const d=await call('|retry','Write a clear football match report with headings, based only on the supplied data. Return final prose, not reasoning. Do not discuss table positions, points, points gaps or remaining league fixtures; these are calculated separately. '+(lang==='am'?'Write in Amharic.':'Write in English.'),2200);return safeReport(d)}catch{}}
