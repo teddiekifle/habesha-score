@@ -9,7 +9,9 @@ function reading(m){
  const c=m.periodClock;if(c&&Number.isFinite(c.observedAt))return {key:'period:'+c.start+':'+c.observedAt};
  if(validMinute(m.providerMinute)){
   const minute=m.providerMinute,second=validSecond(m.providerSeconds)?m.providerSeconds:null,extra=validExtra(m.providerExtra)?m.providerExtra:null;
-  return {minute,second,extra,key:['p',minute,second,extra,m.providerPhase??m.status].join(':')};
+  const ticking=m.source==='Sportmonks'&&m.providerTicking===true&&second!==null;
+  const end=Number.isInteger(m.providerPeriodEnd)&&[45,90,105,120].includes(m.providerPeriodEnd)?m.providerPeriodEnd:null;
+  return {minute,second,extra,ticking,end,key:['p',minute,second,extra,m.providerPhase??m.status,ticking,end].join(':')};
  }
  if(validMinute(m.minute))return {minute:m.minute,second:null,extra:null,key:'f:'+m.minute+':'+m.status};
  return null;
@@ -18,7 +20,9 @@ function reading(m){
 export function syncClockSnapshot(match,previous,now=Date.now()){
  if(!active(match)||paused(match)||match.status==='PENALTY_SHOOTOUT')return null;
  const r=reading(match);if(!r)return null;
- return previous?.key===r.key?previous:{...r,at:now};
+ const observed=match.providerObservedAt;
+ const at=r.ticking&&Number.isFinite(observed)&&observed<=now+5000?Math.min(now,observed):now;
+ return previous?.key===r.key?previous:{...r,at};
 }
 export function liveMatchClock(match,now=Date.now(),snapshot=null){
  if(!active(match))return null;
@@ -38,6 +42,17 @@ export function liveMatchClock(match,now=Date.now(),snapshot=null){
  if(!r)return {label:match.status==='EXTRA_TIME'?'ET':'LIVE',estimated:false,unavailable:true};
  // Avoid an old minute remaining on screen indefinitely. Status is still available.
  if(snapshot?.key===r.key&&now-snapshot.at>180000)return {label:match.status==='EXTRA_TIME'?'ET':'LIVE',estimated:false,unavailable:true};
+ // Sportmonks explicitly flags an actively running period. Smooth its reported
+ // reading between fresh samples, but stop if no new reading arrives.
+ if(r.ticking&&snapshot?.key===r.key){
+  const age=Math.max(0,now-snapshot.at);
+  if(age>90000)return {label:match.status==='EXTRA_TIME'?'ET':'LIVE',estimated:false,unavailable:true};
+  const seconds=r.minute*60+r.second+Math.floor(age/1000);
+  if(seconds>180*60)return {label:'LIVE',estimated:false,unavailable:true};
+  const minute=Math.floor(seconds/60),sec=String(seconds%60).padStart(2,'0');
+  const label=r.end&&minute>=r.end?r.end+'+'+(minute-r.end)+':'+sec:minute+':'+sec;
+  return {label,estimated:false,source:'Sportmonks'};
+ }
  const minute=String(r.minute)+(r.extra?'+'+r.extra:'');
  return {label:r.second===null?minute+'′':minute+':'+String(r.second).padStart(2,'0'),estimated:false};
 }
