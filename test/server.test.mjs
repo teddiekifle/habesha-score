@@ -60,3 +60,10 @@ test('club matches are requested around today, include recent results, and are s
  const r=await fetch(base+'/api/teams/66/matches');assert.equal(r.status,200);const d=await r.json();
  assert.deepEqual(d.matches.map(m=>m.id),[1,2,3]);assert.equal(d.matches[0].status,'FINISHED');assert.equal(d.matches[2].status,'TIMED');
 }));
+test('missing enhanced live coverage preserves primary data and explains missing ratings',()=>server('fixture-coverage',async url=>{
+ if(url.includes('football-data.org'))return Response.json({id:1,status:'IN_PLAY',utcDate:'2026-11-30T17:30:00Z',homeTeam:{id:2,name:'Club A',lineup:[{name:'Primary player'}]},awayTeam:{id:3,name:'Club B'},score:{fullTime:{home:1,away:2}},goals:[{minute:10,scorer:{name:'Primary player'}}]});
+ return Response.json({data:[]})
+},async base=>{
+ const r=await fetch(base+'/api/matches/1/rich');assert.equal(r.status,200);const d=await r.json();assert.equal(d.lineups.home[0].name,'Primary player');assert.equal(d.goals.length,1);assert.ok(d.coverageWarning);
+ const ratings=await(await fetch(base+'/api/matches/1/ratings')).json();assert.deepEqual(ratings.ratings,[]);assert.ok(ratings.coverageWarning);
+}));

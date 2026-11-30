@@ -7,7 +7,7 @@ import {translate} from './public/i18n.js';
 import {boundedJson,createWindowLimit,publicError} from './defensive.mjs';
 // All optional providers are called server-side, on demand. No credentials leave the server.
 const err=(message,status=503)=>publicError(message,status);
-const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\b(fc|cf|ac|sc|afc|club|football|calcio|de|the|united football club)\b/g,' ').replace(/[^a-z0-9]/g,'');
+const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\b(fc|cf|ac|sc|afc|us|bc|club|football|calcio|de|the|united football club)\b/g,' ').replace(/[^a-z0-9]/g,'');
 const aliases=(team)=>[team?.name,team?.shortName,team?.tla].filter(Boolean).map(norm).filter(x=>x.length>=3);
 const sameTeam=(a,b)=>aliases(a).some(x=>aliases(b).some(y=>x===y));
 export function findFixture(match,fixtures){
@@ -152,7 +152,51 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,sportsMode=
     return player;
   }
   async function secondaryTeam(id){if(id.startsWith('sm-')&&sportmonksKey){const d=await sm('teams/'+id.slice(3)+'?include=country;venue',3600000);return {...smTeam(d.data),area:{name:d.data.country?.name},founded:d.data.founded,venue:d.data.venue?.name}}if(id.startsWith('af-')&&activeKey){const d=await sports('teams?id='+id.slice(3),3600000);const x=d.response?.[0];if(x)return {...afTeam(x.team),area:{name:x.team.country},founded:x.team.founded,venue:x.venue?.name}}throw err('Club unavailable.',404)}
-  async function smDetails(m){const date=new Date(m.utcDate).toISOString().slice(0,10);const options='include=participants&per_page=50';let found=null;const candidates=[];for(let page=1;page<=5;page++){const d=await sm('fixtures/date/'+date+'?'+options+'&page='+page,3600000);for(const item of d.data||[])candidates.push(sportmonksCandidate(item));if(!d.pagination?.has_more)break}found=findFixture(m,candidates);if(!found)throw err('No matching Sportmonks fixture. Check your league and season subscription.',404);const d=await sm('fixtures/'+found.fixture.id+'?include=participants;statistics.type;lineups.player;lineups.position;formations;events.type;periods;venue',m.live?60000:1800000);if(!d.data)throw err('Sportmonks match information unavailable.',404);return mapSportmonks(d.data)}
+  const fixtureLinks=new Map();
+  async function smDetails(m){
+    const date=new Date(m.utcDate).toISOString().slice(0,10),key=[m.id,m.utcDate,m.home?.name,m.away?.name].join('|');
+    let found=fixtureLinks.get(key);
+    if(!found){
+      const options='include=participants&per_page=50',candidates=[];
+      for(let page=1;page<=5;page++){
+        const d=await sm('fixtures/date/'+date+'?'+options+'&page='+page,3600000);
+        for(const item of d.data||[])candidates.push(sportmonksCandidate(item));
+        if(!d.pagination?.has_more)break;
+      }
+      found=findFixture(m,candidates);
+      // The date listing can omit an ongoing fixture. Try the provider's targeted
+      // fixture search, accepting only the same two teams and kickoff.
+      if(!found){
+        const h=m.home?.shortName||m.home?.name,a=m.away?.shortName||m.away?.name;
+        const query=h&&a?h+' vs '+a:null;
+        if(query&&query.length<=150){
+          try{
+            const d=await sm('fixtures/search/'+encodeURIComponent(query)+'?include=participants&per_page=50',900000,true);
+            const matches=(Array.isArray(d.data)?d.data:[]).map(sportmonksCandidate);
+            found=findFixture(m,matches);
+          }catch(error){if(error.status===429)throw error}
+        }
+      }
+      if(!found){
+        // A successful subscription directory is evidence of available leagues,
+        // not proof that any one fixture has rich coverage.
+        let directory=null;
+        try{directory=await secondaryLeagues()}catch{}
+        const league=m.competition?.name,area=m.area?.name||m.competition?.area?.name;
+        if(directory&&!directory.partial&&league&&area&&!directory.competitions.some(c=>norm(c.area?.name)===norm(area))){
+          throw err('Detailed data for '+league+' ('+area+') is not listed in your connected provider coverage. Scores may still be available.',404);
+        }
+        throw err('No matching Sportmonks fixture. Check your league and season subscription.',404);
+      }
+      if(fixtureLinks.size>=500)fixtureLinks.delete(fixtureLinks.keys().next().value);
+      fixtureLinks.set(key,found);
+    }
+    const d=await sm('fixtures/'+found.fixture.id+'?include=participants;statistics.type;lineups.player;lineups.position;formations;events.type;periods;venue',m.live?60000:1800000);
+    if(!d.data)throw err('Sportmonks match information unavailable.',404);
+    // Recheck the returned participants and time before assigning rich data.
+    if(!findFixture(m,[sportmonksCandidate(d.data)]))throw err('Sportmonks fixture identity could not be confirmed.',404);
+    return mapSportmonks(d.data)
+  }
   async function details(m){
     if(sportmonksKey){try{return await smDetails(m)}catch(error){if(!activeKey)throw error}}
     const date=new Date(m.utcDate).toISOString().slice(0,10);
