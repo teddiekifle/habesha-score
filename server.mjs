@@ -51,8 +51,8 @@ export function matchCategory(m,now=Date.now()){
   }
   return 'other';
 }
-export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetch,sportsKey=process.env.API_FOOTBALL_KEY,rapidKey=process.env.RAPIDAPI_FOOTBALL_KEY,sportmonksKey=process.env.SPORTMONKS_API_TOKEN,sportsMode=process.env.API_FOOTBALL_PROVIDER,serperKey=process.env.SERPER_API_KEY,routerKey=process.env.OPENROUTER_API_KEY,clockKey=process.env.DATASPORTS_API_KEY}={}) {
-  const extras=createIntegrations({sportsKey,rapidKey,sportmonksKey,sportsMode,serperKey,routerKey,fetcher});
+export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetch,sportsKey=process.env.API_FOOTBALL_KEY,rapidKey=process.env.RAPIDAPI_FOOTBALL_KEY,sportmonksKey=process.env.SPORTMONKS_API_TOKEN,sportsMode=process.env.API_FOOTBALL_PROVIDER,serperKey=process.env.SERPER_API_KEY,routerKey=process.env.OPENROUTER_API_KEY,clockKey=process.env.DATASPORTS_API_KEY,highlightlyKey=process.env.HIGHLIGHTLY_API_KEY||process.env.HIGHLIGHTLY_KEY||process.env.HIGHLITLY_API_KEY,highlightlyMode=process.env.HIGHLIGHTLY_PROVIDER}={}) {
+  const extras=createIntegrations({sportsKey,rapidKey,sportmonksKey,sportsMode,serperKey,routerKey,highlightlyKey,highlightlyMode,fetcher});
   const clockFeed=createLiveClockFeed({key:clockKey,fetcher});
   const observed=new Map(),cache=new Map(),pending=new Map(),completed=new Map();let lastSweep=0;
   function recordCompleted(m){
@@ -173,11 +173,11 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
         const matches=sortFixtures(await clockFeed.enrich(mergeFeeds(primary,[...new Map(secondary.map(m=>[m.id,m])).values()])));for(const m of matches)recordCompleted(m);
         return json(200,{matches,pendingCount:matches.filter(m=>m.category==='pending').length,coverageWarning,updatedAt:new Date().toISOString()});
       }
-      const secondaryMatch=u.pathname.match(/^\/api\/matches\/((?:sm|af)-\d+)(?:\/(rich|preview|news|head2head|ratings))?$/);
-      if(secondaryMatch){const [_,id,kind]=secondaryMatch;const m=await extras.secondaryDetail(id);if(!m)return json(404,{error:'Match not available'});recordCompleted(m);if(kind==='ratings'){try{return json(200,await extras.playerRatings(m))}catch(error){return json(200,{ratings:[],source:null,coverageWarning:error.safePublicMessage?error.message:'Player ratings temporarily unavailable.'})}}if(kind==='news')return json(200,await extras.news(m.home.name+' '+m.away.name+' football news'));if(kind==='preview')return json(200,await extras.preview(m,u.searchParams.get('lang')==='am'?'am':'en',{venue:m.venue,events:m.events,statistics:m.statistics,formations:m.formations,...await secondaryRecentContext(m)},{focus:u.searchParams.get('focus'),refresh:u.searchParams.get('refresh')==='1'}));if(kind==='head2head')return json(404,{error:'Head-to-head not available for this secondary provider fixture.'});if(kind==='rich'&&((m.lineups?.home?.length??0)<11||(m.lineups?.away?.length??0)<11)){const fallback=await clockFeed.lineups(m);if(fallback)return json(200,{...m,...fallback})}return json(200,(await clockFeed.enrich([{...m,category:matchCategory(m),periodClock:null,clockSource:null}]))[0])}
-      const secondaryStandings=u.pathname.match(/^\/api\/standings\/((?:sm|af)-\d+)$/);
+      const secondaryMatch=u.pathname.match(/^\/api\/matches\/((?:sm|af|hl)-\d+)(?:\/(rich|preview|news|head2head|ratings))?$/);
+      if(secondaryMatch){const [_,id,kind]=secondaryMatch;const m=await extras.secondaryDetail(id,kind);if(!m)return json(404,{error:'Match not available'});recordCompleted(m);if(kind==='ratings'){try{return json(200,await extras.playerRatings(m))}catch(error){return json(200,{ratings:[],source:null,coverageWarning:error.safePublicMessage?error.message:'Player ratings temporarily unavailable.'})}}if(kind==='news')return json(200,await extras.news(m.home.name+' '+m.away.name+' football news'));if(kind==='preview')return json(200,await extras.preview(m,u.searchParams.get('lang')==='am'?'am':'en',{venue:m.venue,events:m.events,statistics:m.statistics,formations:m.formations,...await secondaryRecentContext(m)},{focus:u.searchParams.get('focus'),refresh:u.searchParams.get('refresh')==='1'}));if(kind==='head2head')return id.startsWith('hl-')?json(200,await extras.secondaryH2h(m)):json(404,{error:'Head-to-head not available for this secondary provider fixture.'});if(kind==='rich'&&((m.lineups?.home?.length??0)<11||(m.lineups?.away?.length??0)<11)){const fallback=await clockFeed.lineups(m);if(fallback)return json(200,{...m,...fallback})}return json(200,(await clockFeed.enrich([{...m,category:matchCategory(m),periodClock:null,clockSource:null}]))[0])}
+      const secondaryStandings=u.pathname.match(/^\/api\/standings\/((?:sm|af|hl)-\d+)$/);
       if(secondaryStandings){const id=secondaryStandings[1],data=await extras.secondaryCompetition(id,'standings');try{const fixtures=await extras.secondaryCompetition(id,'matches');return json(200,withObservedForm(data,(fixtures.matches||[]).map(m=>({...m,homeTeam:m.home,awayTeam:m.away,score:{fullTime:m.score}})),id))}catch{return json(200,data)}}
-      const secondaryComp=u.pathname.match(/^\/api\/competitions\/((?:sm|af)-\d+)\/(matches|scorers|teams)$/);
+      const secondaryComp=u.pathname.match(/^\/api\/competitions\/((?:sm|af|hl)-\d+)\/(matches|scorers|teams)$/);
       if(secondaryComp)return json(200,await extras.secondaryCompetition(secondaryComp[1],secondaryComp[2]));
       const detail=u.pathname.match(/^\/api\/matches\/(\d+)$/);
       if(detail){const data=await provider('/matches/'+detail[1],60000,true);const prev=observed.get(data.id);const m=prev?reconcileMatch(prev,data):data;recordCompleted(m);observed.set(m.id,m);if(observed.size>1000)observed.delete(observed.keys().next().value);return json(200,(await clockFeed.enrich([{...normalize(m),category:matchCategory(m),providerMinute:null,providerSeconds:null,providerExtra:null,providerPhase:null,periodClock:null,clockSource:null}]))[0])}
@@ -212,9 +212,9 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       if(comp){const d=await provider('/competitions/'+comp[1]+'/'+comp[2]+(comp[2]==='matches'?'?limit=30':comp[2]==='scorers'?'?limit=20':''),300000);return json(200,comp[2]==='matches'?{matches:(d.matches??[]).map(normalize)}:d);}
       const form=u.pathname.match(/^\/api\/teams\/(\d+)\/form$/);
       if(form){const date=u.searchParams.get('before');if(!validDate(date))return json(400,{error:'Invalid date'});const since=new Date(Date.parse(date)-90*86400000).toISOString().slice(0,10);const d=await provider('/teams/'+form[1]+'/matches?status=FINISHED&dateFrom='+since+'&dateTo='+date+'&limit=100',900000);return json(200,{matches:(d.matches??[]).filter(m=>m.status==='FINISHED'&&m.utcDate&&m.score?.fullTime?.home!=null&&m.score?.fullTime?.away!=null).sort((a,b)=>a.utcDate.localeCompare(b.utcDate)).map(normalize)});}
-      const secondaryForm=u.pathname.match(/^\/api\/teams\/((?:sm|af)-\d+)\/form$/);
+      const secondaryForm=u.pathname.match(/^\/api\/teams\/((?:sm|af|hl)-\d+)\/form$/);
       if(secondaryForm){const date=u.searchParams.get('before');if(!validDate(date))return json(400,{error:'Invalid date'});const since=new Date(Date.parse(date)-90*86400000).toISOString().slice(0,10);return json(200,await extras.secondaryForm(secondaryForm[1],since,date))}
-      const secondaryTeam=u.pathname.match(/^\/api\/teams\/((?:sm|af)-\d+)$/);
+      const secondaryTeam=u.pathname.match(/^\/api\/teams\/((?:sm|af|hl)-\d+)$/);
       if(secondaryTeam)return json(200,applyClubFacts(await extras.secondaryTeam(secondaryTeam[1])));
       const team=u.pathname.match(/^\/api\/teams\/(\d+)(?:\/(matches))?$/);
       if(team){
@@ -229,7 +229,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
         const query=validPlayerQuery(u.searchParams.get('q'));if(!query)return json(400,{error:'Enter at least two letters of a player name.'});
         try{return json(200,await extras.searchPlayers(query))}catch{return json(200,{players:[],available:false,source:null})}
       }
-      const secondaryPlayer=u.pathname.match(/^\/api\/players\/(sm-\d+)$/);
+      const secondaryPlayer=u.pathname.match(/^\/api\/players\/((?:sm|hl)-\d+)$/);
       if(secondaryPlayer)return json(200,await extras.secondaryPlayer(secondaryPlayer[1]));
       const player=u.pathname.match(/^\/api\/players\/(\d+)$/);
       if(player){const p=await provider('/persons/'+player[1],300000);return json(200,{...p,...await extras.playerPortrait(p)})}
