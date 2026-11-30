@@ -1,22 +1,54 @@
-// Dated, explicitly sourced corrections to stale club metadata.
-// Never present a provider fetch timestamp as independent verification.
-const unitedCoach={
-  name:'Mauricio Pochettino',
-  effectiveFrom:'2026-11-18',
-  verifiedOn:'2026-11-30',
-  source:'Manchester United official announcement',
-  sourceUrl:'https://www.manutd.com/en/news/mauricio-pochettino-agrees-to-become-united-head-coach',
-  superseded:['Michael Carrick']
-};
+// Official appointment evidence is separate from the provider's current report.
+// A dated announcement is not a guarantee that a coach is still in office.
+const leagueSource='https://www.premierleague.com/en/news/4325264/list-of-202627-premier-league-club-managers';
+const baselineDate='2026-08-05'; // Latest appointment date in the retrieved season list.
+const baseline=[
+  [57,'Arsenal','Mikel Arteta'],
+  [58,'Aston Villa','Unai Emery'],
+  [1044,'Bournemouth','Marco Rose',['AFC Bournemouth']],
+  [402,'Brentford','Keith Andrews'],
+  [397,'Brighton & Hove Albion','Fabian Hürzeler',['Brighton Hove','Brighton and Hove Albion','Brighton']],
+  [61,'Chelsea','Xabi Alonso'],
+  [1076,'Coventry City','Frank Lampard',['Coventry']],
+  [354,'Crystal Palace','Pierre Sage'],
+  [62,'Everton','David Moyes'],
+  [63,'Fulham','Álvaro Arbeloa'],
+  [322,'Hull City','Sergej Jakirović',['Hull']],
+  [349,'Ipswich Town',"Gary O'Neil",['Ipswich']],
+  [341,'Leeds United','Daniel Farke',['Leeds']],
+  [64,'Liverpool','Andoni Iraola'],
+  [65,'Manchester City','Enzo Maresca',['Man City']],
+  [66,'Manchester United','Michael Carrick',['Man United','Man Utd']],
+  [67,'Newcastle United','Matthias Jaissle',['Newcastle']],
+  [351,'Nottingham Forest','Oliver Glasner',['Nott’m Forest','Nottingham']],
+  [71,'Sunderland','Régis Le Bris'],
+  [73,'Tottenham Hotspur','Roberto De Zerbi',['Tottenham','Spurs']]
+].map(([id,club,name,aliases=[]])=>({id,club,name,aliases}));
+const announcements=new Map([
+  [66,{name:'Mauricio Pochettino',effectiveFrom:'2026-11-18',verifiedOn:'2026-11-30',source:'Manchester United official announcement',sourceUrl:'https://www.manutd.com/en/news/mauricio-pochettino-agrees-to-become-united-head-coach',superseded:['Michael Carrick']}],
+  [354,{name:'Thomas Frank',effectiveFrom:'2026-11-16',verifiedOn:'2026-11-30',source:'Premier League official announcement',sourceUrl:'https://www.premierleague.com/en/news/4764060/thomas-frank-appointed-crystal-palace-manager',superseded:['Pierre Sage']}]
+]);
+const normalized=value=>String(value??'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const clubKey=value=>normalized(String(value??'').replace(/\s+(?:A?FC|CF)$/i,''));
+const equalNames=(a,b)=>normalized(a)===normalized(b);
 export function applyClubFacts(team,now=new Date()){
-  const result={...team,coachVerification:{status:'provider-reported',source:'Football data provider'}};
-  // Only apply an authoritative correction to the identified men's first team.
-  const isUnited=String(team.id)==='66'&&(team.name==='Manchester United FC'||team.name==='Manchester United');
-  if(!isUnited||now.toISOString().slice(0,10)<unitedCoach.effectiveFrom)return result;
+  const today=now.toISOString().slice(0,10);
   const current=team.coach?.name?.trim();
-  if(!current||current===unitedCoach.name||unitedCoach.superseded.includes(current)){
-    return {...result,coach:{name:unitedCoach.name},coachVerification:{status:'official-announcement',source:unitedCoach.source,sourceUrl:unitedCoach.sourceUrl,effectiveFrom:unitedCoach.effectiveFrom,verifiedOn:unitedCoach.verifiedOn}};
+  const end=team.coach?.contract?.until;
+  const expired=typeof end==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(end)&&end<today;
+  const result={...team,coachVerification:{status:!current?'unavailable':expired?'expired-contract':'provider-reported',source:'Football data provider'}};
+  const entry=baseline.find(x=>String(x.id)===String(team.id)&&[x.club,...x.aliases].some(n=>clubKey(n)===clubKey(team.name)));
+  if(!entry)return result;
+  const appointment=announcements.get(entry.id);
+  if(appointment&&today>=appointment.effectiveFrom){
+    const {superseded,...evidence}=appointment;
+    if(!current||equalNames(current,appointment.name)||superseded.some(n=>equalNames(n,current))){
+      return {...result,coach:{name:appointment.name},coachVerification:{status:'official-announcement',...evidence}};
+    }
+    return {...result,coachVerification:{status:'conflicting',...evidence,lastVerified:appointment.name}};
   }
-  // A different later provider record may be a subsequent appointment. Flag it for verification.
-  return {...result,coachVerification:{status:'conflicting',source:'Football data provider',lastVerified:unitedCoach.name,verifiedOn:unitedCoach.verifiedOn,sourceUrl:unitedCoach.sourceUrl}};
+  if(today<baselineDate)return result;
+  const evidence={source:'Premier League season manager list',sourceUrl:leagueSource,baselineDate,lastVerified:entry.name};
+  if(!current||expired)return {...result,coachVerification:{status:'baseline-only',...evidence}};
+  return {...result,coachVerification:{status:equalNames(current,entry.name)?'baseline-agreement':'baseline-conflict',...evidence}};
 }

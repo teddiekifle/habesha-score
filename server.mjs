@@ -190,7 +190,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       const form=u.pathname.match(/^\/api\/teams\/(\d+)\/form$/);
       if(form){const date=u.searchParams.get('before');if(!validDate(date))return json(400,{error:'Invalid date'});const since=new Date(Date.parse(date)-90*86400000).toISOString().slice(0,10);const d=await provider('/teams/'+form[1]+'/matches?status=FINISHED&dateFrom='+since+'&dateTo='+date+'&limit=100',900000);return json(200,{matches:(d.matches??[]).filter(m=>m.status==='FINISHED'&&m.utcDate&&m.score?.fullTime?.home!=null&&m.score?.fullTime?.away!=null).sort((a,b)=>a.utcDate.localeCompare(b.utcDate)).map(normalize)});}
       const secondaryTeam=u.pathname.match(/^\/api\/teams\/((?:sm|af)-\d+)$/);
-      if(secondaryTeam)return json(200,await extras.secondaryTeam(secondaryTeam[1]));
+      if(secondaryTeam)return json(200,applyClubFacts(await extras.secondaryTeam(secondaryTeam[1])));
       const team=u.pathname.match(/^\/api\/teams\/(\d+)(?:\/(matches))?$/);
       if(team){const d=await provider('/teams/'+team[1]+(team[2]?'/matches?limit=20':''),300000);return json(200,team[2]?{matches:(d.matches??[]).map(normalize)}:applyClubFacts(d));}
       const player=u.pathname.match(/^\/api\/players\/(\d+)$/);
