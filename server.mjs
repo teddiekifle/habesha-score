@@ -15,10 +15,10 @@ export function normalize(m) {
 export function leagueForm(standings,matches){
   const results=new Map(),seen=new Set();
   for(const m of [...matches].sort((a,b)=>String(a.utcDate).localeCompare(String(b.utcDate)))){
-    if(m.status!=='FINISHED'||!m.utcDate||seen.has(m.id))continue;
+    if(m.status!=='FINISHED'||!m.utcDate||seen.has(String(m.id)))continue;
     const h=m.homeTeam?.id,a=m.awayTeam?.id,hs=m.score?.fullTime?.home,as=m.score?.fullTime?.away;
     if(!h||!a||!Number.isFinite(hs)||!Number.isFinite(as))continue;
-    if(m.id!=null)seen.add(m.id);
+    if(m.id!=null)seen.add(String(m.id));
     for(const [id,outcome] of [[h,hs===as?'D':hs>as?'W':'L'],[a,hs===as?'D':as>hs?'W':'L']]){
       const items=results.get(id)||[];items.push({outcome,date:m.utcDate,opponent:id===h?m.awayTeam?.name:m.homeTeam?.name,score:hs+'–'+as});results.set(id,items);
     }
@@ -47,7 +47,31 @@ export function matchCategory(m,now=Date.now()){
 }
 export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetch,sportsKey=process.env.API_FOOTBALL_KEY,rapidKey=process.env.RAPIDAPI_FOOTBALL_KEY,sportmonksKey=process.env.SPORTMONKS_API_TOKEN,sportsMode=process.env.API_FOOTBALL_PROVIDER,serperKey=process.env.SERPER_API_KEY,routerKey=process.env.OPENROUTER_API_KEY}={}) {
   const extras=createIntegrations({sportsKey,rapidKey,sportmonksKey,sportsMode,serperKey,routerKey,fetcher});
-  const observed=new Map(),cache=new Map(),pending=new Map();let lastSweep=0;
+  const observed=new Map(),cache=new Map(),pending=new Map(),completed=new Map();let lastSweep=0;
+  function recordCompleted(m){
+    if(m.status!=='FINISHED'||!m.competition?.id||Date.now()-Date.parse(m.utcDate)>7*86400000)return;
+    const score=m.score?.fullTime??m.score;
+    if(!Number.isFinite(score?.home)||!Number.isFinite(score?.away))return;
+    const key=String(m.id),old=completed.get(key),signature=JSON.stringify([score.home,score.away,m.utcDate]);
+    if(old?.signature===signature)return;
+    const raw=m.homeTeam?m:{...m,homeTeam:m.home,awayTeam:m.away,score:{fullTime:score}};
+    completed.set(key,{signature,raw});
+    if(completed.size>2000)completed.delete(completed.keys().next().value);
+    for(const id of [m.competition.id,m.competition.code].filter(Boolean)){
+      for(const k of cache.keys())if(k.startsWith('/competitions/'+id+'/standings|')||k.startsWith('/competitions/'+id+'/matches?'))cache.delete(k);
+      extras.invalidateCompetition?.(String(id));
+    }
+  }
+  function withObservedForm(data,fixtures,id){
+    const keys=new Set([String(id),String(data.competition?.id),String(data.competition?.code)]);
+    const records=new Map(fixtures.map(m=>[String(m.id),m]));const start=Date.parse(data.season?.startDate||''),end=Date.parse(data.season?.endDate||'');
+    for(const {raw} of completed.values())if((keys.has(String(raw.competition?.id))||keys.has(String(raw.competition?.code)))&&(!Number.isFinite(start)||Date.parse(raw.utcDate)>=start)&&(!Number.isFinite(end)||Date.parse(raw.utcDate)<end+86400000)){const old=records.get(String(raw.id));records.set(String(raw.id),old?reconcileMatch(old,raw):raw)}
+    const rows=[...records.values()],out=leagueForm(data,rows);
+    const counts=new Map();for(const m of rows)if(m.status==='FINISHED'&&Number.isFinite(m.score?.fullTime?.home)&&Number.isFinite(m.score?.fullTime?.away))for(const t of [m.homeTeam,m.awayTeam])if(t?.id!=null)counts.set(String(t.id),(counts.get(String(t.id))||0)+1);
+    // Never add points to an official table without knowing which fixtures it already includes.
+    const waiting=(out.standings||[]).filter(g=>g.type==='TOTAL').some(g=>(g.table||[]).some(t=>Number.isFinite(t.playedGames)&&(counts.get(String(t.team?.id))||0)>t.playedGames));
+    return {...out,formUpdatedAt:new Date().toISOString(),standingsPending:waiting};
+  }
   const providerLimit=createWindowLimit(10);const expensiveLimit=createWindowLimit(12);let expensiveInFlight=0;
   async function provider(path,ttl,unfold=false) {
     if(!token) throw publicError('Live data is not configured. Add FOOTBALL_DATA_TOKEN on the server.',503);
@@ -129,33 +153,31 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
         if(observed.size>1000)for(const key of observed.keys()){observed.delete(key);if(observed.size<=800)break}
         const primary=rows.map(m=>({...normalize(m),category:matchCategory(m,now)}));let secondary=[],coverageWarning=null;
         if(extras.configured.sports){const results=await Promise.allSettled([extras.secondaryMatches(prev),extras.secondaryMatches(date)]);for(const r of results)if(r.status==='fulfilled'){secondary.push(...r.value.matches.filter(m=>m.utcDate&&local(m.utcDate)===date).map(m=>({...m,category:matchCategory(m,now)})));if(r.value.partial)coverageWarning='Some secondary fixtures were not retrieved.'}else coverageWarning='Secondary provider unavailable or subscription restricted.'}
-        const matches=mergeFeeds(primary,[...new Map(secondary.map(m=>[m.id,m])).values()]);
+        const matches=mergeFeeds(primary,[...new Map(secondary.map(m=>[m.id,m])).values()]);for(const m of matches)recordCompleted(m);
         return json(200,{matches,pendingCount:matches.filter(m=>m.category==='pending').length,coverageWarning,updatedAt:new Date().toISOString()});
       }
       const secondaryMatch=u.pathname.match(/^\/api\/matches\/((?:sm|af)-\d+)(?:\/(rich|preview|news|head2head))?$/);
-      if(secondaryMatch){const [_,id,kind]=secondaryMatch;const m=await extras.secondaryDetail(id);if(!m)return json(404,{error:'Match not available'});if(kind==='news')return json(200,await extras.news(m.home.name+' '+m.away.name+' football news'));if(kind==='preview')return json(200,await extras.preview(m,u.searchParams.get('lang')==='am'?'am':'en',{venue:m.venue,events:m.events,statistics:m.statistics,formations:m.formations}));if(kind==='head2head')return json(404,{error:'Head-to-head not available for this secondary provider fixture.'});return json(200,{...m,category:matchCategory(m)})}
+      if(secondaryMatch){const [_,id,kind]=secondaryMatch;const m=await extras.secondaryDetail(id);if(!m)return json(404,{error:'Match not available'});recordCompleted(m);if(kind==='news')return json(200,await extras.news(m.home.name+' '+m.away.name+' football news'));if(kind==='preview')return json(200,await extras.preview(m,u.searchParams.get('lang')==='am'?'am':'en',{venue:m.venue,events:m.events,statistics:m.statistics,formations:m.formations}));if(kind==='head2head')return json(404,{error:'Head-to-head not available for this secondary provider fixture.'});return json(200,{...m,category:matchCategory(m)})}
       const secondaryStandings=u.pathname.match(/^\/api\/standings\/((?:sm|af)-\d+)$/);
-      if(secondaryStandings)return json(200,await extras.secondaryCompetition(secondaryStandings[1],'standings'));
+      if(secondaryStandings){const id=secondaryStandings[1],data=await extras.secondaryCompetition(id,'standings');try{const fixtures=await extras.secondaryCompetition(id,'matches');return json(200,withObservedForm(data,(fixtures.matches||[]).map(m=>({...m,homeTeam:m.home,awayTeam:m.away,score:{fullTime:m.score}})),id))}catch{return json(200,data)}}
       const secondaryComp=u.pathname.match(/^\/api\/competitions\/((?:sm|af)-\d+)\/(matches|scorers|teams)$/);
       if(secondaryComp)return json(200,await extras.secondaryCompetition(secondaryComp[1],secondaryComp[2]));
       const detail=u.pathname.match(/^\/api\/matches\/(\d+)$/);
-      if(detail){const data=await provider('/matches/'+detail[1],60000,true);const prev=observed.get(data.id);const m=prev?reconcileMatch(prev,data):data;observed.set(m.id,m);if(observed.size>1000)observed.delete(observed.keys().next().value);return json(200,{...normalize(m),category:matchCategory(m)})}
+      if(detail){const data=await provider('/matches/'+detail[1],60000,true);const prev=observed.get(data.id);const m=prev?reconcileMatch(prev,data):data;recordCompleted(m);observed.set(m.id,m);if(observed.size>1000)observed.delete(observed.keys().next().value);return json(200,{...normalize(m),category:matchCategory(m)})}
       const rich=u.pathname.match(/^\/api\/matches\/(\d+)\/(rich|preview|news)$/);
       if(rich){const raw=await provider('/matches/'+rich[1],60000,true);const m=normalize(observed.has(raw.id)?reconcileMatch(raw,observed.get(raw.id)):raw);if(rich[2]==='rich')return json(200,await extras.details(m));if(rich[2]==='preview'){const context=await analysisContext(m);return json(200,await extras.preview(m,u.searchParams.get('lang')==='am'?'am':'en',context));}return json(200,await extras.news((m.home?.name||'')+' '+(m.away?.name||'')+' football news'));}
       if(u.pathname==='/api/news')return json(200,await extras.news());
       const standings=u.pathname.match(/^\/api\/standings\/(\d+|[A-Z0-9]{2,5})$/);
       if(standings){
-        const data=await provider('/competitions/'+standings[1]+'/standings',300000);
-        const missing=(data.standings||[]).some(g=>g.type==='TOTAL'&&(g.table||[]).some(t=>!t.form));
-        if(!missing)return json(200,data);
+        const data=await provider('/competitions/'+standings[1]+'/standings',60000);
         try{
           const season=data.season?.startDate;
           const today=new Date().toISOString().slice(0,10);
           const from=validDate(season)?season:new Date(Date.parse(today)-180*86400000).toISOString().slice(0,10);
           const until=validDate(data.season?.endDate)&&data.season.endDate<today?data.season.endDate:today;
           if(from>until)return json(200,data);
-          const fixtures=await provider('/competitions/'+standings[1]+'/matches?status=FINISHED&dateFrom='+from+'&dateTo='+until,300000);
-          return json(200,leagueForm(data,fixtures.matches??[]));
+          const fixtures=await provider('/competitions/'+standings[1]+'/matches?status=FINISHED&dateFrom='+from+'&dateTo='+until,60000);
+          return json(200,withObservedForm(data,fixtures.matches??[],standings[1]));
         }catch{return json(200,data)}
       }
       const h2h=u.pathname.match(/^\/api\/matches\/(\d+)\/head2head$/);
