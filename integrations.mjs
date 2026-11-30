@@ -1,3 +1,4 @@
+import {validPlayerQuery,sportmonksPlayer} from './public/player-directory.js';
 import {sportmonksRatings,apiFootballRatings,ratingPhase,retainRatingSnapshot} from './ratings.mjs';
 import {chanceCounters,observeChance,CHANCE_POLL} from './public/chance-signal.js';
 import {createHash} from 'node:crypto';
@@ -126,6 +127,18 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,sportsMode=
   if(kind==='teams'){if(id.startsWith('sm-')){const d=await smFetch('teams/seasons/'+c.seasonId,3600000);return {teams:d.items.map(smTeam)}}const d=await sports('teams?league='+id.slice(3)+'&season='+c.seasonId,3600000);return {teams:(d.response||[]).map(x=>afTeam(x.team))}}
   if(kind==='scorers'&&id.startsWith('af-')){const d=await sports('players/topscorers?league='+id.slice(3)+'&season='+c.seasonId,3600000);return {scorers:(d.response||[]).map(x=>({player:{name:x.player?.name},team:afTeam(x.statistics[0].team),goals:x.statistics[0].goals?.total,assists:x.statistics[0].goals?.assists}))}}
   throw err('This league feature is not available from the connected provider.',404)}
+  async function searchPlayers(query){
+    const value=validPlayerQuery(query);if(!value)throw err('Enter at least two letters of a player name.',400);
+    if(!sportmonksKey)return {players:[],available:false,source:null};
+    const d=await sm('players/search/'+encodeURIComponent(value)+'?include=nationality;position&per_page=20',3600000,true);
+    return {players:(Array.isArray(d.data)?d.data:[]).map(sportmonksPlayer).filter(Boolean),available:true,source:'Sportmonks',partial:!!d.pagination?.has_more};
+  }
+  async function secondaryPlayer(id){
+    if(!sportmonksKey||!/^sm-\d+$/.test(id))throw err('Player profile unavailable',404);
+    const d=await sm('players/'+id.slice(3)+'?include=nationality;position',300000,true),player=sportmonksPlayer(d.data);
+    if(!player||player.id!==id)throw err('Player profile unavailable',404);
+    return player;
+  }
   async function secondaryTeam(id){if(id.startsWith('sm-')&&sportmonksKey){const d=await sm('teams/'+id.slice(3)+'?include=country;venue',3600000);return {...smTeam(d.data),area:{name:d.data.country?.name},founded:d.data.founded,venue:d.data.venue?.name}}if(id.startsWith('af-')&&activeKey){const d=await sports('teams?id='+id.slice(3),3600000);const x=d.response?.[0];if(x)return {...afTeam(x.team),area:{name:x.team.country},founded:x.team.founded,venue:x.venue?.name}}throw err('Club unavailable.',404)}
   async function smDetails(m){const date=new Date(m.utcDate).toISOString().slice(0,10);const options='include=participants&per_page=50';let found=null;const candidates=[];for(let page=1;page<=5;page++){const d=await sm('fixtures/date/'+date+'?'+options+'&page='+page,3600000);for(const item of d.data||[])candidates.push(sportmonksCandidate(item));if(!d.pagination?.has_more)break}found=findFixture(m,candidates);if(!found)throw err('No matching Sportmonks fixture. Check your league and season subscription.',404);const d=await sm('fixtures/'+found.fixture.id+'?include=participants;statistics.type;lineups.player;lineups.position;formations;events.type;periods;venue',m.live?60000:1800000);if(!d.data)throw err('Sportmonks match information unavailable.',404);return mapSportmonks(d.data)}
   async function details(m){
@@ -184,5 +197,5 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,sportsMode=
     }
   }
   function invalidateCompetition(id){if(id.startsWith('sm-')){for(const k of cache.keys())if(k.startsWith('Sportmonks|standings/seasons/')||k.startsWith('Sportmonks|fixtures/seasons/'))cache.delete(k)}else if(id.startsWith('af-')){for(const k of cache.keys())if(k.startsWith('API-Football|standings?league='+id.slice(3)+'&')||k.startsWith('API-Football|fixtures?league='+id.slice(3)+'&'))cache.delete(k)}}
-  return {configured,details,playerRatings,news,preview,liveChances,secondaryLeagues,secondaryMatches,secondaryDetail,secondaryCompetition,secondaryTeam,invalidateCompetition};
+  return {configured,details,playerRatings,searchPlayers,secondaryPlayer,news,preview,liveChances,secondaryLeagues,secondaryMatches,secondaryDetail,secondaryCompetition,secondaryTeam,invalidateCompetition};
 }

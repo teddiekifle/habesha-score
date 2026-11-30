@@ -1,3 +1,4 @@
+import {validPlayerQuery,ratingPlayerReference} from './player-directory.js';
 import {rankRatings,ratingFor,validRating} from './player-ratings.js';
 import {renderTable} from './table.js';
 import {matchChanceSignal,CHANCE_POLL} from './chance-signal.js';
@@ -84,7 +85,35 @@ function countryGroups(list){const groups=new Map();for(const c of list){const a
 function renderDirectory(){const list=directory.length?directory:popular;const q=$('search').value.toLowerCase();const p=panel('Browse '+list.length+' competitions');if(directoryWarning)p.append(e('p',directoryWarning,'provider-note'));for(const [area,items] of countryGroups(list.filter(c=>[c.name,c.area?.name].some(s=>s&&(s.toLowerCase().includes(q)||String(translateText(s)).toLowerCase().includes(q)))))){p.append(e('div',area,'directory-head'));for(const c of items){const b=button(null,()=>go('competition',compId(c)),'directory-item');b.append(crest(c.emblem,c.name),e('b',c.name),e('span','›'));p.append(b)}}setRoot(p)}
 async function loadDirectory(){try{const d=await api('/api/competitions',3600000);directory=d.competitions||[];directoryWarning=d.coverageWarning;for(const c of directory)compStore.set(String(compId(c)),c);drawDirectorySidebar();if(route[0]==='competitions')renderDirectory()}catch{$('countries').replaceChildren(e('p','Directory unavailable.'));if(route[0]==='competitions')renderDirectory()}}
 let favoriteTab='Games', favoriteLive=false;
+let playerQuery='',playerResults=null,playerSearchBusy=false,playerSearchMessage='',playerSearchSequence=0;
+function followedPlayerRow(person){
+ const row=e('div',null,'player-discovery-row'),profile=button(null,()=>go('player',person.id),'player-discovery-profile'),info=e('div');
+ info.append(e('b',person.name),e('small',[person.position,person.nationality].filter(Boolean).map(translateText).join(' · ')));
+ profile.append(crest(person.crest,person.name),info);row.append(profile,star('players',person,person.id));return row
+}
+function renderFollowedPlayers(){
+ const saved=panel('Followed players'),items=Object.values(followed.players);
+ if(!items.length)saved.append(e('p','No players followed yet. Search below and tap the star to follow a player.'));
+ else for(const person of items)saved.append(followedPlayerRow(person));
+ const finder=panel('Find players'),form=e('form',null,'player-search-form'),label=e('label','Search by player name'),input=e('input');
+ input.type='search';input.id='player-search';input.placeholder=translateText('Enter a player name');input.value=playerQuery;input.maxLength=60;input.required=true;label.htmlFor=input.id;
+ input.oninput=()=>{playerQuery=input.value};const submit=e('button','Search','action');submit.type='submit';submit.disabled=playerSearchBusy;
+ form.append(label,input,submit);const list=e('div',null,'player-search-results');list.setAttribute('aria-live','polite');
+ if(playerSearchBusy)list.append(e('p','Searching players…'));
+ else if(playerSearchMessage)list.append(e('p',playerSearchMessage,'provider-note'));
+ else if(playerResults){if(!playerResults.length)list.append(e('p','No matching players were found.'));else list.append(...playerResults.map(followedPlayerRow))}
+ form.onsubmit=async ev=>{
+  ev.preventDefault();const query=validPlayerQuery(input.value);
+  if(!query){playerSearchMessage='Enter at least two letters of a player name.';playerResults=null;renderFavorites();return}
+  const seq=++playerSearchSequence;playerQuery=query;playerSearchBusy=true;playerSearchMessage='';playerResults=null;renderFavorites();
+  try{const data=await api('/api/players/search?q='+encodeURIComponent(query),3600000);if(seq!==playerSearchSequence)return;playerResults=data.players||[];playerSearchMessage=data.available?'':'Player search unavailable. Browse club squads instead.'}
+  catch(error){if(seq!==playerSearchSequence)return;playerSearchMessage='Player search unavailable. Browse club squads instead.'}
+  finally{if(seq===playerSearchSequence){playerSearchBusy=false;if(route[0]==='favorites'&&favoriteTab==='Players')renderFavorites()}}
+ };
+ finder.append(e('p','Find footballers from leagues covered by your data provider.'),form,list,button('Browse club squads',()=>go('competitions'),'back'));root.append(saved,finder)
+}
 function renderFavorites(){const stamp=++epoch,bar=tabs(['Games','Teams','Players','Leagues','News'],favoriteTab,t=>{favoriteTab=t;renderFavorites()});setRoot(bar);
+if(favoriteTab==='Players'){renderFollowedPlayers();return}
 if(favoriteTab==='News'){showNews('/api/news',stamp,true);return}
 if(favoriteTab==='Games'){const controls=e('div',null,'subtabs');controls.append(button('All games',()=>{favoriteLive=false;renderFavorites()},favoriteLive?'':'active'),button('Live',()=>{favoriteLive=true;renderFavorites()},favoriteLive?'active':''));root.append(controls);const p=panel('Followed matches'),list=Object.values(followed.matches).filter(m=>!favoriteLive||m.live);if(list.length){const days=Map.groupBy(list,m=>dateOf(new Date(m.utcDate)));for(const [d,ms] of [...days].sort())p.append(e('h3',fullDate(d+'T12:00:00Z')),...chronologicalMatches(ms))}else p.append(e('p','No followed matches in this filter.'));root.append(p);
 const clubs=Object.values(followed.teams).slice(0,5);if(clubs.length){const b=button('Load followed clubs’ fixtures',async()=>{b.disabled=true;try{const results=await Promise.allSettled(clubs.map(t=>api('/api/teams/'+t.id+'/matches',300000)));if(stamp!==epoch)return;const unique=new Map();for(const r of results)if(r.status==='fulfilled')for(const m of r.value.matches||[])unique.set(m.id,m);const ms=sortFixtures([...unique.values()].filter(m=>!favoriteLive||m.live));remember(ms);const section=panel('Followed clubs’ fixtures and results');section.append(...(ms.length?chronologicalMatches(ms,true):[e('p','No fixtures returned.') ]));root.append(section)}finally{b.disabled=false}},'action');root.append(b)}return}
@@ -155,7 +184,7 @@ function ratingsPanel(m){
   if(snap.capturedAt)content.append(e('p','Rating snapshot: '+fullDate(snap.capturedAt)+' · '+clock(snap.capturedAt)+' EAT','provider-note'));
   const best=rows[0].rating,top=rows.filter(r=>r.rating===best),hero=e('section',null,'rating-hero');
   hero.append(e('h3','Highest rated'),...top.map(r=>{const n=e('div',null,'rating-leader');n.append(crest(r.photo,r.name),e('b',r.name),e('small',r.team||name(m[r.side])),ratingBadge(r.rating));return n}));content.append(hero);
-  content.append(table(['#','Player','Club','Rating'],rows.map((r,i)=>[i+1,r.name,r.team||name(m[r.side]),ratingBadge(r.rating)])));
+  content.append(table(['#','Player','Club','Rating'],rows.map((r,i)=>[i+1,ratingPlayerReference(r,m.ratingSource)?playerButton(ratingPlayerReference(r,m.ratingSource)):r.name,r.team||name(m[r.side]),ratingBadge(r.rating)])));
  }
  render();return p
 }

@@ -1,3 +1,4 @@
+import {validPlayerQuery} from './public/player-directory.js';
 import http from 'node:http';
 import {sortFixtures} from './public/fixture-order.js';
 import {applyClubFacts} from './club-facts.mjs';
@@ -205,9 +206,15 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
         const matches=sortFixtures((d.matches??[]).map(normalize).filter(m=>Number.isFinite(Date.parse(m.utcDate))&&m.utcDate.slice(0,10)>=dateFrom&&m.utcDate.slice(0,10)<dateTo));
         return json(200,{matches,dateFrom,dateTo});
       }
+      if(u.pathname==='/api/players/search'){
+        const query=validPlayerQuery(u.searchParams.get('q'));if(!query)return json(400,{error:'Enter at least two letters of a player name.'});
+        try{return json(200,await extras.searchPlayers(query))}catch{return json(200,{players:[],available:false,source:null})}
+      }
+      const secondaryPlayer=u.pathname.match(/^\/api\/players\/(sm-\d+)$/);
+      if(secondaryPlayer)return json(200,await extras.secondaryPlayer(secondaryPlayer[1]));
       const player=u.pathname.match(/^\/api\/players\/(\d+)$/);
       if(player)return json(200,await provider('/persons/'+player[1],300000));
-      const files={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/match-clock.js':'match-clock.js','/fixture-order.js':'fixture-order.js','/i18n.js':'i18n.js','/chance-signal.js':'chance-signal.js','/table.js':'table.js','/player-ratings.js':'player-ratings.js','/icon.svg':'icon.svg','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js'};
+      const files={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/match-clock.js':'match-clock.js','/fixture-order.js':'fixture-order.js','/i18n.js':'i18n.js','/chance-signal.js':'chance-signal.js','/table.js':'table.js','/player-ratings.js':'player-ratings.js','/player-directory.js':'player-directory.js','/icon.svg':'icon.svg','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js'};
       const file=Object.hasOwn(files,u.pathname)?files[u.pathname]:null; if(!file)return json(404,{error:'Not found'});
       const types={html:'text/html; charset=utf-8',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webmanifest:'application/manifest+json'};
       const bytes=await readFile(new URL(file,root));

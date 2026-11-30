@@ -1,5 +1,7 @@
 // Interface copy is localized without altering provider identifiers, scores, names or route keys.
 const am = Object.freeze({
+ 'Followed players':'የምከታተላቸው ተጫዋቾች','No players followed yet. Search below and tap the star to follow a player.':'ገና ተጫዋች አልተከታተሉም። ከታች ፈልገው ኮከቡን ይጫኑ።','Find players':'ተጫዋቾችን ፈልግ','Search by player name':'በተጫዋች ስም ፈልግ','Enter a player name':'የተጫዋች ስም ያስገቡ','Search':'ፈልግ','Searching players…':'ተጫዋቾችን በመፈለግ ላይ…','No matching players were found.':'የሚዛመዱ ተጫዋቾች አልተገኙም።','Enter at least two letters of a player name.':'ቢያንስ ሁለት ፊደላትን ያስገቡ።','Player search unavailable. Browse club squads instead.':'ተጫዋች ፍለጋ አልተገኘም። የክለብ ተጫዋቾችን ይመልከቱ።','Find footballers from leagues covered by your data provider.':'በመረጃ አቅራቢው የተሸፈኑ ሊጎች ተጫዋቾችን ያግኙ።','Browse club squads':'የክለብ ተጫዋቾችን ይመልከቱ',
+
  'Loading player ratings…':'የተጫዋቾች ደረጃ ነጥቦች በመጫን ላይ…',
  'Current ratings':'የአሁን ደረጃ ነጥቦች','First half':'የመጀመሪያ አጋማሽ','Full time':'ሙሉ ሰዓት','No actual halftime rating snapshot was recorded.':'ትክክለኛ የዕረፍት ደረጃ ነጥቦች አልተመዘገቡም።','Full-time ratings have not been supplied.':'የመጨረሻ ደረጃ ነጥቦች አልቀረቡም።','First-half live ratings (provisional).':'የመጀመሪያ አጋማሽ ቀጥታ ደረጃ ነጥቦች (ጊዜያዊ)።','Actual halftime ratings.':'ትክክለኛ የዕረፍት ደረጃ ነጥቦች።','Latest provider-reported ratings.':'የቅርብ ጊዜ ከአቅራቢው የተገኙ ደረጃ ነጥቦች።',
 
