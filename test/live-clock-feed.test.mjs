@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {matchLiveClock,createLiveClockFeed} from '../live-clock-feed.mjs';
+import {matchLiveClock,createLiveClockFeed,mapDataSportsLineups} from '../live-clock-feed.mjs';
 import {liveMatchClock} from '../public/match-clock.js';
 import {createServer} from '../server.mjs';
 const t=Date.parse('2026-11-30T19:15:00Z');
@@ -46,4 +46,20 @@ test('free shared feed stays inside the 100-request daily budget',async()=>{
  for(let i=0;i<105;i++){await feed.enrich([{...m,utcDate:new Date(time-60000).toISOString()}]);time+=121000;}
  assert.equal(calls,100);
  time+=86400000;await feed.enrich([{...m,utcDate:new Date(time-60000).toISOString()}]);assert.equal(calls,101);
+});
+
+test('confirmed lineup fallback works an hour before kickoff and caches the correct fixture',async()=>{
+ const upcoming={...m,status:'TIMED',category:'upcoming',live:false,utcDate:new Date(t+60*60000).toISOString()};
+ const match={...row,id:42,startTime:upcoming.utcDate};
+ const team=(offset)=>({formation:'4-3-3',players:Array.from({length:12},(_,i)=>({player:{id:offset+i,name:'Player '+(offset+i)},jerseyNumber:String(i+1),substitute:i===11,position:i===0?'goalkeeper':'midfielder'}))});
+ const lineup={confirmed:true,home:team(1),away:team(21)};
+ let calls=0;const feed=createLiveClockFeed({key:'private',now:()=>t,fetcher:async (url)=>{
+   calls++;
+   if(url.includes('/fixtures/summary?')){assert.match(url,/country=IT/);return Response.json({data:[match]})}
+   assert.match(url,/fixtures\/42\/lineups$/);return Response.json({data:lineup});
+ }});
+ const result=await feed.lineups(upcoming);assert.equal(result.lineups.home.length,11);assert.equal(result.lineups.away.length,11);assert.equal(result.substitutes.home.length,1);assert.equal(result.formations.home,'4-3-3');assert.equal(result.lineupSource,'DataSportsAPI');
+ await feed.lineups(upcoming);assert.equal(calls,2);
+ assert.equal(mapDataSportsLineups({...lineup,confirmed:false}),null);
+ assert.equal(mapDataSportsLineups({...lineup,home:{players:[]}}),null);
 });
