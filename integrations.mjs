@@ -1,4 +1,4 @@
-import {validPlayerQuery,sportmonksPlayer} from './public/player-directory.js';
+import {validPlayerQuery,sportmonksPlayer,matchPlayerPortrait} from './public/player-directory.js';
 import {sportmonksRatings,apiFootballRatings,ratingPhase,retainRatingSnapshot} from './ratings.mjs';
 import {chanceCounters,observeChance,CHANCE_POLL} from './public/chance-signal.js';
 import {createHash} from 'node:crypto';
@@ -133,6 +133,18 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,sportsMode=
     const d=await sm('players/search/'+encodeURIComponent(value)+'?include=nationality;position&per_page=20',3600000,true);
     return {players:(Array.isArray(d.data)?d.data:[]).map(sportmonksPlayer).filter(Boolean),available:true,source:'Sportmonks',partial:!!d.pagination?.has_more};
   }
+  async function playerPortrait(primary){
+    if(primary?.crest&&/^https:\/\//.test(primary.crest))return {};
+    if(!sportmonksKey||!primary?.dateOfBirth)return {};
+    const full=validPlayerQuery(primary.name);if(!full)return {};
+    const queries=[...new Set([full,full.split(' ').at(-1)])].filter(validPlayerQuery);
+    for(const query of queries){
+      try{const d=await sm('players/search/'+encodeURIComponent(query)+'?include=nationality;position&per_page=20',86400000,true);
+        const matched=matchPlayerPortrait(primary,d.data);if(matched)return matched;
+      }catch{return {}}
+    }
+    return {};
+  }
   async function secondaryPlayer(id){
     if(!sportmonksKey||!/^sm-\d+$/.test(id))throw err('Player profile unavailable',404);
     const d=await sm('players/'+id.slice(3)+'?include=nationality;position',300000,true),player=sportmonksPlayer(d.data);
@@ -197,5 +209,5 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,sportsMode=
     }
   }
   function invalidateCompetition(id){if(id.startsWith('sm-')){for(const k of cache.keys())if(k.startsWith('Sportmonks|standings/seasons/')||k.startsWith('Sportmonks|fixtures/seasons/'))cache.delete(k)}else if(id.startsWith('af-')){for(const k of cache.keys())if(k.startsWith('API-Football|standings?league='+id.slice(3)+'&')||k.startsWith('API-Football|fixtures?league='+id.slice(3)+'&'))cache.delete(k)}}
-  return {configured,details,playerRatings,searchPlayers,secondaryPlayer,news,preview,liveChances,secondaryLeagues,secondaryMatches,secondaryDetail,secondaryCompetition,secondaryTeam,invalidateCompetition};
+  return {configured,details,playerRatings,searchPlayers,playerPortrait,secondaryPlayer,news,preview,liveChances,secondaryLeagues,secondaryMatches,secondaryDetail,secondaryCompetition,secondaryTeam,invalidateCompetition};
 }

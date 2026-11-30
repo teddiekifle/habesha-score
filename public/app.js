@@ -86,10 +86,19 @@ function renderDirectory(){const list=directory.length?directory:popular;const q
 async function loadDirectory(){try{const d=await api('/api/competitions',3600000);directory=d.competitions||[];directoryWarning=d.coverageWarning;for(const c of directory)compStore.set(String(compId(c)),c);drawDirectorySidebar();if(route[0]==='competitions')renderDirectory()}catch{$('countries').replaceChildren(e('p','Directory unavailable.'));if(route[0]==='competitions')renderDirectory()}}
 let favoriteTab='Games', favoriteLive=false;
 let playerQuery='',playerResults=null,playerSearchBusy=false,playerSearchMessage='',playerSearchSequence=0;
+function playerPhoto(person,large=false){
+ const box=e('div',null,'player-photo'+(large?' player-photo-large':''));
+ const fallback=e('span',(person?.name||'?').split(/\s+/).slice(0,2).map(n=>n[0]||'').join('').toUpperCase(),'player-photo-fallback');
+ const url=person?.crest||person?.photo;
+ if(typeof url==='string'&&/^https:\/\//i.test(url)){
+  const img=e('img');img.src=url;img.alt=person?.name||translateText('Player');img.loading=large?'eager':'lazy';img.onerror=()=>img.replaceWith(fallback);box.append(img);
+ }else box.append(fallback);
+ return box
+}
 function followedPlayerRow(person){
  const row=e('div',null,'player-discovery-row'),profile=button(null,()=>go('player',person.id),'player-discovery-profile'),info=e('div');
  info.append(e('b',person.name),e('small',[person.position,person.nationality].filter(Boolean).map(translateText).join(' · ')));
- profile.append(crest(person.crest,person.name),info);row.append(profile,star('players',person,person.id));return row
+ profile.append(playerPhoto(person),info);row.append(profile,star('players',person,person.id));return row
 }
 function renderFollowedPlayers(){
  const saved=panel('Followed players'),items=Object.values(followed.players);
@@ -149,10 +158,10 @@ function back(){return button('‹ Back to matches',()=>go('matches'),'back')}
 function fact(label,value){const n=e('div',null,'fact');n.append(e('span',label),e('b',value??'Not available'));return n}
 function tabs(names,selected,fn){const bar=e('div',null,'subtabs');bar.setAttribute('role','group');bar.setAttribute('aria-label',translateText('Sections'));for(const t of names){const b=button(t,()=>fn(t),' '+(selected===t?'active':''));b.setAttribute('aria-pressed',String(selected===t));bar.append(b)}return bar}
 function club(t){const b=button(null,()=>t?.id&&go('team',t.id),'club');b.append(crest(t?.crest,name(t)),e('span',name(t)));return b}
-function profileHeader(obj,subtitle,kind,id){const box=e('section',null,'profile-header'),h=e('div',null,'profile-hero'),info=e('div');info.append(e('h2',name(obj)),e('small',subtitle||''));h.append(crest(obj.crest||obj.emblem,name(obj)),info,star(kind,obj,id));box.append(h);return box}
+function profileHeader(obj,subtitle,kind,id){const box=e('section',null,'profile-header'),h=e('div',null,'profile-hero'),info=e('div');info.append(e('h2',name(obj)),e('small',subtitle||''));if(kind==='players'){h.classList.add('player-profile-hero');h.append(playerPhoto(obj,true),info,star(kind,obj,id))}else h.append(crest(obj.crest||obj.emblem,name(obj)),info,star(kind,obj,id));box.append(h);return box}
 function table(headers,rows){return renderTable(headers,rows,{document,translate:translateText})}
 function teamButton(t){const b=button(null,()=>t?.id&&go('team',t.id),'table-team');b.append(crest(t?.crest,name(t)),e('span',name(t)));return b}
-function playerButton(p){return button(p?.name||'Unknown player',()=>p?.id&&go('player',p.id),'table-team')}
+function playerButton(p){const b=button(null,()=>p?.id&&go('player',p.id),'table-team');if(p?.crest||p?.photo)b.append(playerPhoto(p));b.append(e('span',p?.name||'Unknown player'));return b}
 function standingsForm(row){const chips=e('div',null,'form-chips standings-form');const recent=row.recentForm||[];const vals=recent.length?recent:String(row.form||'').split(/[, ]+/).filter(x=>['W','D','L'].includes(x)).slice(-5).map(outcome=>({outcome}));for(const item of [...vals].reverse()){const ch=e('span',item.outcome,'form-'+item.outcome);ch.title=item.opponent?item.opponent+' · '+item.score+' · '+fullDate(item.date):translateText(({W:'Won',D:'Draw',L:'Lost'})[item.outcome]);ch.setAttribute('aria-label',translateText(({W:'Won',D:'Draw',L:'Lost'})[item.outcome]));chips.append(ch)}if(!vals.length)chips.textContent='–';return chips}
 function standingsPanel(d){const p=panel('Standings');p.dataset.standingsPanel='true';if(d.standingsPending)p.append(e('p','Recent results are reflected in form. Official points and positions are awaiting the provider’s table update.','provider-note'));if(d.formUpdatedAt)p.append(e('small','Form checked '+clock(d.formUpdatedAt)+' EAT'));p.append(e('small','Form: last five completed league matches (newest → oldest)'));const sets=(d.standings||[]).filter(s=>s.type==='TOTAL');for(const s of sets){if(s.group)p.append(e('h3',s.group.replaceAll('_',' ')));p.append(table(['#','Club','P','W','D','L','GD','Pts','Form'],(s.table||[]).map(t=>[t.position,teamButton(t.team),t.playedGames,t.won,t.draw,t.lost,t.goalDifference,t.points,standingsForm(t)])))}if(!sets.length)p.append(e('p','Standings are not provided for this competition.'));return p}
 function matchHeader(m,tab,fn){const box=e('section',null,'profile-header'),top=e('div',null,'profile-top');top.append(crest(m.competition?.emblem,m.competition?.name),e('b',m.competition?.name||'Football'),e('span',m.matchday?'Round '+m.matchday:''));const h=e('div',null,'scorehead'),score=e('div',null,'score-core');score.append(e('div',(m.score?.home??'–')+' : '+(m.score?.away??'–'),'scorebig'),clockNode('small',m,isLive(m)?'score-status live':'score-status'),...(isLive(m)?[e('small','~ = estimated time')]:[]),e('small',fullDate(m.utcDate)+' · '+clock(m.utcDate)+' EAT'),star('matches',m,m.id));score.append(button('Share',async()=>{const url=location.origin+'/#match/'+m.id;try{if(navigator.share)await navigator.share({title:name(m.home)+' vs '+name(m.away),url});else{await navigator.clipboard.writeText(url);alert(translateText('Match link copied'))}}catch{}},'share'));h.append(chanceTeam(club(m.home),m,'home'),score,chanceTeam(club(m.away),m,'away'));box.classList.add('match-profile');box.append(top,h,tabs(['Summary','Events','Lineups','Ratings','Stats','H2H','Table','News'],tab,fn));return box}
@@ -183,7 +192,7 @@ function ratingsPanel(m){
   content.append(e('small',caption),e('p','Ratings supplied by '+(m.ratingSource||'Data provider'),'provider-note'));
   if(snap.capturedAt)content.append(e('p','Rating snapshot: '+fullDate(snap.capturedAt)+' · '+clock(snap.capturedAt)+' EAT','provider-note'));
   const best=rows[0].rating,top=rows.filter(r=>r.rating===best),hero=e('section',null,'rating-hero');
-  hero.append(e('h3','Highest rated'),...top.map(r=>{const n=e('div',null,'rating-leader');n.append(crest(r.photo,r.name),e('b',r.name),e('small',r.team||name(m[r.side])),ratingBadge(r.rating));return n}));content.append(hero);
+  hero.append(e('h3','Highest rated'),...top.map(r=>{const n=e('div',null,'rating-leader');n.append(playerPhoto(r),e('b',r.name),e('small',r.team||name(m[r.side])),ratingBadge(r.rating));return n}));content.append(hero);
   content.append(table(['#','Player','Club','Rating'],rows.map((r,i)=>[i+1,ratingPlayerReference(r,m.ratingSource)?playerButton(ratingPlayerReference(r,m.ratingSource)):r.name,r.team||name(m[r.side]),ratingBadge(r.rating)])));
  }
  render();return p

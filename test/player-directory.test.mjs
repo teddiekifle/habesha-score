@@ -19,3 +19,18 @@ test('player name search and provider-scoped profile use the actual provider res
  try{const base='http://127.0.0.1:'+s.address().port;const result=await(await fetch(base+'/api/players/search?q=Erling%20Haaland')).json();assert.equal(result.available,true);assert.equal(result.players[0].id,'sm-12');assert.ok(!JSON.stringify(result).includes('private-token'));const profile=await(await fetch(base+'/api/players/sm-12')).json();assert.equal(profile.name,'Erling Haaland');assert.equal((await fetch(base+'/api/players/search?q=A')).status,400);assert.equal(calls,2)}
  finally{await new Promise(r=>s.close(r))}
 });
+test('primary-provider player portrait requires exact name and birth date, rejecting ambiguous matches',async()=>{
+ const {matchPlayerPortrait}=await import('../public/player-directory.js');
+ const primary={name:'Kepa Arrizabalaga',dateOfBirth:'1994-10-03'};
+ const correct={id:7,display_name:'Kepa Arrizabalaga',date_of_birth:'1994-10-03',image_path:'https://cdn.example.test/player.png'};
+ assert.deepEqual(matchPlayerPortrait(primary,[correct]),{crest:correct.image_path,portraitSource:'Sportmonks'});
+ assert.equal(matchPlayerPortrait(primary,[{...correct,date_of_birth:'1995-10-03'}]),null);
+ assert.equal(matchPlayerPortrait(primary,[correct,{...correct,id:8}]),null);
+ assert.equal(matchPlayerPortrait({...primary,dateOfBirth:null},[correct]),null);
+ assert.equal(matchPlayerPortrait(primary,[{...correct,display_name:'Different Player'}]),null);
+});
+test('primary player profile receives only a verified provider portrait while preserving identity',async()=>{
+ const primary={id:3189,name:'Kepa Arrizabalaga',dateOfBirth:'1994-10-03',nationality:'Spain'};
+ const server=createServer({token:'primary',sportmonksKey:'secondary',fetcher:async url=>url.includes('football-data.org')?Response.json(primary):Response.json({data:[{id:12,display_name:primary.name,date_of_birth:primary.dateOfBirth,image_path:'https://cdn.example.test/kepa.png'}]})});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));try{const data=await(await fetch('http://127.0.0.1:'+server.address().port+'/api/players/3189')).json();assert.equal(data.id,3189);assert.equal(data.name,primary.name);assert.equal(data.crest,'https://cdn.example.test/kepa.png');assert.equal(data.portraitSource,'Sportmonks')}finally{await new Promise(r=>server.close(r))}
+});
