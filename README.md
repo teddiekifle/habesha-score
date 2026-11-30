@@ -61,3 +61,7 @@ AI analysis now gathers available completed team fixtures, head-to-head and stan
 
 ## Quality assurance
 Run `npm test` for deterministic functional, regression, defensive security and local performance checks. Provider requests in the automated tests are mocked; production API access and real-time data require an authorized valid subscription. Browser usability and responsive checks are tracked separately in QA.md.
+
+### Optional live clock provider
+
+Create a free account at https://datasportsapi.com/signup/ and add `DATASPORTS_API_KEY` to the Render service Environment Variables. This optional integration uses the documented football live board and the actual reported period start, never the scheduled kickoff. It shares one request across viewers every two minutes on demand, capped at 100 calls per UTC day (roughly 200 minutes of continuous coverage). When the quota is exhausted, the fixture is not unambiguously matched, or clock data is missing, the original provider is used. A real key and covered live fixture are needed to verify production coverage. The key is server-only.

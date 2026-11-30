@@ -1,0 +1,49 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {matchLiveClock,createLiveClockFeed} from '../live-clock-feed.mjs';
+import {liveMatchClock} from '../public/match-clock.js';
+import {createServer} from '../server.mjs';
+const t=Date.parse('2026-11-30T19:15:00Z');
+const kickoff=new Date(t-105*60000).toISOString();
+const m={id:1,status:'IN_PLAY',category:'live',live:true,utcDate:kickoff,home:{name:'Lecce'},away:{name:'Atalanta'},area:{name:'Italy'},score:{home:1,away:2}};
+const row={sport:'football',startTime:kickoff,home:{name:'US Lecce'},away:{name:'Atalanta BC'},league:{country:{name:'Italy'}},status:{type:'inprogress',phase:'inprogress',period:'period2'},homeScore:{current:1},awayScore:{current:2},clock:{periodStartedAt:new Date(t-40*60000).toISOString(),periodOffsetSeconds:2700,periodEndSeconds:5400,maxExtraSeconds:600}};
+test('actual second-half start yields 85:00, not 90:00, and seconds advance',()=>{
+ const out=matchLiveClock(m,[row],t);assert.equal(out.clockSource,'DataSportsAPI');assert.equal(liveMatchClock(out,t).label,'85:00');assert.equal(liveMatchClock(out,t+59000).label,'85:59');assert.equal(liveMatchClock(out,t+151000).label,'LIVE');
+});
+test('authoritative corrected start accepts a corrected clock and stoppage uses provider period',()=>{
+ const late={...row,clock:{...row.clock,periodStartedAt:new Date(t-47*60000).toISOString()}};
+ assert.equal(liveMatchClock(matchLiveClock(m,[late],t),t).label,'90+2:00');
+ assert.equal(liveMatchClock(matchLiveClock(m,[row],t),t).label,'85:00');
+});
+test('halftime is explicit and stale readings expire; terminal primary matches are untouched',()=>{
+ const half={...row,status:{type:'inprogress',phase:'break',period:'period1'},clock:null};
+ const out=matchLiveClock(m,[half],t);assert.equal(liveMatchClock(out,t).label,'HT');assert.equal(liveMatchClock(out,t+151000).label,'LIVE');
+ const final={...m,status:'FINISHED',live:false,category:'finished'};assert.equal(matchLiveClock(final,[row],t),final);
+});
+test('wrong, ambiguous, missing, invalid and future clock data cannot overwrite match',()=>{
+ for(const rows of [[],[row,row],[{...row,away:{name:'another club'}}],[{...row,league:{country:{name:'Brazil'}}}],[{...row,clock:null}],[{...row,clock:{...row.clock,periodStartedAt:new Date(t+1000).toISOString()}}],[{...row,clock:{...row.clock,maxExtraSeconds:0,periodStartedAt:new Date(t-60*60000).toISOString()}}]])assert.equal(matchLiveClock(m,rows,t),m);
+});
+test('shared board uses one authenticated request for simultaneous viewers and refreshes after two minutes',async()=>{
+ let time=t,calls=0;const feed=createLiveClockFeed({key:'private-key',now:()=>time,fetcher:async(url,opts)=>{calls++;assert.equal(opts.headers.Authorization,'Bearer private-key');assert.equal(url,'https://api.datasportsapi.com/v2/livescores?sport=football');return Response.json({data:[row]})}});
+ const results=await Promise.all(Array.from({length:10},()=>feed.enrich([m])));assert.equal(calls,1);assert.ok(results.every(r=>r[0].clockSource==='DataSportsAPI'));assert.ok(!JSON.stringify(results).includes('private-key'));
+ time+=119000;await feed.enrich([m]);assert.equal(calls,1);time+=2000;await feed.enrich([m]);assert.equal(calls,2);
+});
+test('failed or missing key leaves original match available and throttles retries',async()=>{
+ let calls=0;const feed=createLiveClockFeed({key:'key',now:()=>t,fetcher:async()=>{calls++;return new Response('',{status:403})}});
+ assert.deepEqual(await feed.enrich([m]),[m]);assert.deepEqual(await feed.enrich([m]),[m]);assert.equal(calls,1);
+ const disabled=createLiveClockFeed({now:()=>t,fetcher:async()=>{throw Error('never')}});assert.deepEqual(await disabled.enrich([m]),[m]);
+});
+test('detail endpoint delivers clock with server-only key, without deleting primary data',async()=>{
+ const now=Date.now(),utcDate=new Date(now-105*60000).toISOString();
+ const raw={id:11,status:'IN_PLAY',utcDate,homeTeam:m.home,awayTeam:m.away,area:m.area,score:{fullTime:m.score},venue:'Stadium'};
+ const liveRow={...row,startTime:utcDate,clock:{...row.clock,periodStartedAt:new Date(now-40*60000).toISOString()}};
+ const s=createServer({token:'primary-private',clockKey:'clock-private',fetcher:async (url,o)=>url.includes('datasportsapi.com')?Response.json({data:[liveRow]}):Response.json(raw)});
+ await new Promise(r=>s.listen(0,'127.0.0.1',r));
+ try{const base='http://127.0.0.1:'+s.address().port;const status=await(await fetch(base+'/api/status')).json();assert.equal(status.integrations.dataSportsClock,true);const d=await(await fetch(base+'/api/matches/11')).json();assert.equal(d.clockSource,'DataSportsAPI');assert.equal(d.venue,'Stadium');assert.match(liveMatchClock(d).label,/^85:0[0-9]$/);assert.ok(!JSON.stringify(d).includes('clock-private'));}finally{await new Promise(r=>s.close(r))}
+});
+test('free shared feed stays inside the 100-request daily budget',async()=>{
+ let time=t,calls=0;const feed=createLiveClockFeed({key:'key',now:()=>time,fetcher:async()=>{calls++;return Response.json({data:[]})}});
+ for(let i=0;i<105;i++){await feed.enrich([{...m,utcDate:new Date(time-60000).toISOString()}]);time+=121000;}
+ assert.equal(calls,100);
+ time+=86400000;await feed.enrich([{...m,utcDate:new Date(time-60000).toISOString()}]);assert.equal(calls,101);
+});

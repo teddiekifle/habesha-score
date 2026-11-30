@@ -6,6 +6,7 @@ const validSecond=n=>Number.isInteger(n)&&n>=0&&n<60;
 const validExtra=n=>Number.isInteger(n)&&n>0&&n<=60;
 const paused=m=>m.status==='PAUSED'||['HT','HALF_TIME'].includes(m.providerPhase);
 function reading(m){
+ const c=m.periodClock;if(c&&Number.isFinite(c.observedAt))return {key:'period:'+c.start+':'+c.observedAt};
  if(validMinute(m.providerMinute)){
   const minute=m.providerMinute,second=validSecond(m.providerSeconds)?m.providerSeconds:null,extra=validExtra(m.providerExtra)?m.providerExtra:null;
   return {minute,second,extra,key:['p',minute,second,extra,m.providerPhase??m.status].join(':')};
@@ -21,6 +22,16 @@ export function syncClockSnapshot(match,previous,now=Date.now()){
 }
 export function liveMatchClock(match,now=Date.now(),snapshot=null){
  if(!active(match))return null;
+ if(match.periodClock?.phase==='HT')return now<=match.periodClock.validUntil?{label:'HT',estimated:false,source:'DataSportsAPI'}:{label:'LIVE',estimated:false,unavailable:true};
+ if(match.periodClock&&match.status==='IN_PLAY'){
+  const c=match.periodClock;
+  const elapsed=c.offset+Math.floor((now-c.start)/1000);
+  if(now>=c.observedAt-5000&&now<=c.validUntil&&elapsed>=c.offset&&elapsed<=c.end+c.maxExtra){
+   const label=elapsed>=c.end?String(c.end/60)+'+'+Math.floor((elapsed-c.end)/60)+':'+String((elapsed-c.end)%60).padStart(2,'0'):String(Math.floor(elapsed/60))+':'+String(elapsed%60).padStart(2,'0');
+   return {label,estimated:false,source:'DataSportsAPI'};
+  }
+  return {label:'LIVE',estimated:false,unavailable:true};
+ }
  if(paused(match))return {label:'HT',estimated:false};
  if(match.status==='PENALTY_SHOOTOUT')return {label:'PEN',estimated:false};
  const r=reading(match);
