@@ -107,7 +107,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
     return {recentForm,headToHead,standings,standingsRetrievedAt:new Date().toISOString(),...(venue?{venue}:{}),...(events.length?{events}:{}),...(stats?.home&&stats?.away&&Object.keys(stats.home).length&&Object.keys(stats.away).length?{statistics:stats}:{}),formations,...(rich.source?{detailSource:rich.source}:{})};
   }
   const budgets=new Map();
-  const securityHeaders={'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=()','Content-Security-Policy':"default-src 'self'; img-src 'self' https: data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"};
+  const securityHeaders={'Strict-Transport-Security':'max-age=31536000','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=()','Content-Security-Policy':"default-src 'self'; img-src 'self' https: data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"};
   return http.createServer({requestTimeout:90000,headersTimeout:10000,maxHeaderSize:16384},async(req,res)=>{
     for(const [key,val] of Object.entries(securityHeaders))res.setHeader(key,val);
     const json=(status,data)=>{if(res.headersSent)return;res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data))};

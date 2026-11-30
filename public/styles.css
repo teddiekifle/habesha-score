@@ -20,3 +20,26 @@ body{font-family:Inter,Arial,system-ui,sans-serif;font-size:14px;letter-spacing:
 
 footer{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;line-height:1.6}footer span{margin:0;flex:1 1 260px}footer a{color:var(--green);text-decoration:underline}@media(max-width:650px){footer{display:flex;padding:15px 12px 85px;font-size:10px}.shell{padding-bottom:15px}}
 .fixture-order-note{font-size:12px;color:var(--muted);margin:15px 2px 10px}.kickoff-heading{font-size:12px;font-weight:800;color:var(--muted);letter-spacing:.05em;margin:16px 3px 8px}.kickoff-group .matchgroup:last-child{margin-bottom:14px}
+
+/* Responsive and accessibility QA: retain navigation through the tablet breakpoint. */
+main{min-width:0;scroll-margin-top:90px}
+html{scroll-padding-top:90px;scroll-padding-bottom:85px}
+.skip-link{position:fixed;top:8px;left:8px;z-index:100;background:#fdfefc;color:#176747;padding:12px 16px;border:2px solid #176747;border-radius:8px;transform:translateY(-150%);font-weight:800}
+.skip-link:focus{transform:none}
+button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #a57400;outline-offset:3px}
+body.dark button:focus-visible,body.dark a:focus-visible,body.dark input:focus-visible,body.dark summary:focus-visible{outline-color:#f4d576}
+.search-bar:focus-within,.date-picker:focus-within{outline:3px solid var(--green);outline-offset:2px}
+:root{--red:#a82932}
+body.dark{--red:#ff938d}
+.matchstatus.live{color:var(--red)}
+body:not(.dark) .star.on{color:#886400}
+.form-D{background:#78580e;color:#fff}
+.form-W{background:#14723b;color:#fff}
+.form-L{background:#a82a35;color:#fff}
+.star,.date-picker,.date-shell>button,#refresh,#clear-search{min-width:28px;min-height:28px}
+.table-team{min-height:28px}
+.profile-hero>div{min-width:0;overflow-wrap:anywhere}
+.feed-state{white-space:normal;text-align:right;max-width:45%}
+@media(max-width:1024px){.top-nav{display:none}.mobile-nav{display:flex;position:fixed;bottom:0;left:0;right:0;background:var(--paper);border-top:1px solid var(--line);z-index:30;padding-bottom:env(safe-area-inset-bottom);justify-content:space-around}.mobile-nav button{display:grid;gap:2px;justify-items:center;color:var(--muted);font-weight:700;min-height:48px}.mobile-nav button b{font-size:20px;line-height:1}.mobile-nav button.active{color:var(--green);border-top:2px solid #d6b34b}footer{padding-bottom:85px}}
+@media(max-width:360px){.mast-inner{gap:5px;padding:0 8px}.brand{font-size:19px}.brand img{width:30px;height:30px}.header-tools{gap:4px}.header-tools button{padding:6px}.header-tools #install span{display:none}.date-shell{padding:4px;gap:1px}.date-shell>button,.date-picker{min-width:24px}.day{padding:4px 0}.scorebig{font-size:30px}.match-profile .club .crest{width:46px;height:46px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
