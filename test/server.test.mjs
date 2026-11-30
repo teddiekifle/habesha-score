@@ -49,3 +49,14 @@ test('newly completed fixture invalidates table and refreshes form without addin
  if(url.endsWith('/matches/2')){final=true;return Response.json(m(2,recent,2,0))}
  return Response.json({matches:[]});
 },async base=>{const get=async p=>await(await fetch(base+p)).json();const a=await get('/api/standings/PL');assert.equal(a.standings[0].table[0].form,'D');await get('/api/matches/2');const b=await get('/api/standings/PL');assert.equal(tableCalls,2);assert.equal(b.standings[0].table[0].form,'D,W');assert.equal(b.standings[0].table[0].points,4);assert.equal(b.standings[0].table[1].form,'D,L');const again=await get('/api/standings/PL');assert.equal(again.standings[0].table[0].form,'D,W');assert.equal(again.standings[0].table[0].points,4)})});
+test('club matches are requested around today, include recent results, and are sorted across competitions',()=>server('club-fixtures',async url=>{
+ const u=new URL(url),from=u.searchParams.get('dateFrom'),to=u.searchParams.get('dateTo');
+ assert.equal(u.pathname,'/v4/teams/66/matches');assert.equal(u.searchParams.get('limit'),'100');
+ const now=Date.now(),date=offset=>new Date(now+offset*86400000).toISOString();
+ assert.ok(Date.parse(from)<now&&Date.parse(to)>now);
+ const m=(id,offset,status,competition)=>({id,utcDate:date(offset),status,competition:{name:competition}});
+ return Response.json({matches:[m(3,4,'TIMED','Premier League'),m(1,-3,'FINISHED','Premier League'),m(4,90,'TIMED','Premier League'),m(2,-1,'FINISHED','Champions League')]});
+},async base=>{
+ const r=await fetch(base+'/api/teams/66/matches');assert.equal(r.status,200);const d=await r.json();
+ assert.deepEqual(d.matches.map(m=>m.id),[1,2,3]);assert.equal(d.matches[0].status,'FINISHED');assert.equal(d.matches[2].status,'TIMED');
+}));

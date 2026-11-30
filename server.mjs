@@ -192,7 +192,14 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       const secondaryTeam=u.pathname.match(/^\/api\/teams\/((?:sm|af)-\d+)$/);
       if(secondaryTeam)return json(200,applyClubFacts(await extras.secondaryTeam(secondaryTeam[1])));
       const team=u.pathname.match(/^\/api\/teams\/(\d+)(?:\/(matches))?$/);
-      if(team){const d=await provider('/teams/'+team[1]+(team[2]?'/matches?limit=20':''),300000);return json(200,team[2]?{matches:(d.matches??[]).map(normalize)}:applyClubFacts(d));}
+      if(team){
+        if(!team[2])return json(200,applyClubFacts(await provider('/teams/'+team[1],300000)));
+        // A bare limit can return the last scheduled matches of a season, skipping the current week.
+        const now=Date.now(),dateFrom=new Date(now-45*86400000).toISOString().slice(0,10),dateTo=new Date(now+46*86400000).toISOString().slice(0,10);
+        const d=await provider('/teams/'+team[1]+'/matches?dateFrom='+dateFrom+'&dateTo='+dateTo+'&limit=100',60000);
+        const matches=sortFixtures((d.matches??[]).map(normalize).filter(m=>Number.isFinite(Date.parse(m.utcDate))&&m.utcDate.slice(0,10)>=dateFrom&&m.utcDate.slice(0,10)<dateTo));
+        return json(200,{matches,dateFrom,dateTo});
+      }
       const player=u.pathname.match(/^\/api\/players\/(\d+)$/);
       if(player)return json(200,await provider('/persons/'+player[1],300000));
       const files={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/match-clock.js':'match-clock.js','/fixture-order.js':'fixture-order.js','/icon.svg':'icon.svg','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js'};
