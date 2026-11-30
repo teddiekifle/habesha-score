@@ -80,3 +80,5 @@ body:not(.dark) .star.on{color:#886400}
 
 /* Allow 12-hour labels to wrap on small screens without squeezing team names. */
 .matchstatus b,.matchstatus small{overflow-wrap:normal;white-space:normal}.context-head b{font-size:clamp(26px,2.3vw,38px);letter-spacing:-1px}
+
+.league-search-area{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:16px;margin:0 0 16px}.league-search-area>label{display:block;font-size:16px;font-weight:800;color:var(--ink);margin-bottom:8px}.league-search-area .search-bar{margin:0 0 12px;width:100%}.league-search-shortcuts{display:flex;flex-wrap:wrap;gap:8px}.league-search-shortcuts button{background:var(--soft);border:1px solid var(--line);padding:9px 12px;border-radius:9px;font-weight:700}.league-search-shortcuts button:hover{border-color:var(--green);color:var(--green)}
