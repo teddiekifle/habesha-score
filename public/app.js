@@ -1,3 +1,4 @@
+import {EAT,formatWallClock} from './wall-clock.js';
 import {validPlayerQuery,ratingPlayerReference} from './player-directory.js';
 import {rankRatings,ratingFor,validRating} from './player-ratings.js';
 import {renderTable} from './table.js';
@@ -14,9 +15,8 @@ let lang=read('lang','en')==='am'?'am':'en', followed=read('following',{matches:
 const translateText=value=>translate(lang,value), uiError=value=>localizedError(lang,value);
 const locale=()=>lang==='am'?'am-ET-u-ca-gregory':'en-GB';
 try{const legacy=JSON.parse(localStorage.getItem('habesha-favorites')||'{}');if(!localStorage.getItem('hs-following')){Object.assign(followed.matches,legacy);save('following',followed)}}catch{}
-const EAT='Africa/Addis_Ababa';
 const dateOf=(d=new Date())=>new Intl.DateTimeFormat('en-CA',{timeZone:EAT,year:'numeric',month:'2-digit',day:'2-digit'}).format(d);
-const clock=d=>new Intl.DateTimeFormat(locale(),{timeZone:EAT,hour:'2-digit',minute:'2-digit',hourCycle:'h23',numberingSystem:'latn'}).format(new Date(d));
+const clock=d=>formatWallClock(d,lang);
 function shift(d,n){const t=new Date(d+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)}
 const fullDate=d=>new Intl.DateTimeFormat(locale(),{timeZone:EAT,weekday:'short',day:'numeric',month:'short'}).format(new Date(d));
 const upcoming=m=>m.category?m.category==='upcoming':['TIMED','SCHEDULED'].includes(m.status)&&Date.parse(m.utcDate)>Date.now();

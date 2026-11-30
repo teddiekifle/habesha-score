@@ -9,6 +9,6 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server.mjs",
     "test": "node --test",
-    "check": "node --check match-insights.mjs && node --check club-facts.mjs && node --check defensive.mjs && node --check server.mjs && node --check integrations.mjs && node --check ratings.mjs && node --check public/player-directory.js && node --check public/player-ratings.js && node --check public/table.js && node --check public/chance-signal.js && node --check public/i18n.js && node --check public/fixture-order.js && node --check public/app.js && node --check public/match-clock.js && node --check public/sw.js"
+    "check": "node --check match-insights.mjs && node --check club-facts.mjs && node --check defensive.mjs && node --check server.mjs && node --check integrations.mjs && node --check ratings.mjs && node --check public/player-directory.js && node --check public/player-ratings.js && node --check public/table.js && node --check public/chance-signal.js && node --check public/i18n.js && node --check public/fixture-order.js && node --check public/app.js && node --check public/wall-clock.js && node --check public/match-clock.js && node --check public/sw.js"
   }
 }

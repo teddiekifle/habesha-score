@@ -77,3 +77,6 @@ body:not(.dark) .star.on{color:#886400}
 .player-discovery-row .player-photo{width:48px;height:48px;flex-basis:48px}
 .table-team .player-photo{width:32px;height:32px;flex-basis:32px}
 @media(max-width:360px){.player-profile-hero{gap:10px;padding:14px}.player-photo-large{flex-basis:72px;width:72px;height:72px;min-height:72px}}
+
+/* Allow 12-hour labels to wrap on small screens without squeezing team names. */
+.matchstatus b,.matchstatus small{overflow-wrap:normal;white-space:normal}.context-head b{font-size:clamp(26px,2.3vw,38px);letter-spacing:-1px}
