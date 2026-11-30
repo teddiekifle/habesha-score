@@ -2,6 +2,8 @@
 // No scheduled-kickoff clock inference. Detailed requests share the daily budget.
 import {boundedJson} from './defensive.mjs';
 import {findFixture} from './integrations.mjs';
+import {createDataSportsLeagues} from './datasports-leagues.mjs';
+import {publicError} from './defensive.mjs';
 
 const TTL=120000, MAX_DAILY=100;
 const validScore=n=>Number.isInteger(n)&&n>=0&&n<=99;
@@ -97,9 +99,11 @@ export function createLiveClockFeed({key,fetcher=fetch,now=Date.now}={}){
     }catch{return null;}})();
     detailPending.set(path,work);try{return await work}finally{detailPending.delete(path)}
   }
+  const leagues=createDataSportsLeagues({request:detail,err:publicError});
   async function fixtureId(m){
     const t=now(),kickoff=Date.parse(m.utcDate);
     if(!key||!Number.isFinite(kickoff)||kickoff-t>90*60000||t-kickoff>7*86400000||['CANCELLED','POSTPONED','SUSPENDED'].includes(m.status))return null;
+    if(key&&/^ds-\d+$/.test(String(m.id))&&Number.isSafeInteger(Number(String(m.id).slice(3))))return Number(String(m.id).slice(3));
     const linkKey=[m.id,m.utcDate,m.home?.name,m.away?.name].join('|');
     let id=fixtureLinks.get(linkKey);
     const match=rows=>matchDataSportsFixture(m,Array.isArray(rows)?rows:[]);
@@ -153,7 +157,7 @@ export function createLiveClockFeed({key,fetcher=fetch,now=Date.now}={}){
     })();
     return pending;
   }
-  return {configured:!!key,lineups,events,statistics,async enrich(matches){
+  return {configured:!!key,leagues,lineups,events,statistics,async enrich(matches){
     if(!key||!matches.some(m=>canRefreshClock(m,now())))return matches;
     const b=await board();
     return b?matches.map(m=>matchLiveClock(m,b.rows,b.at)):matches;
