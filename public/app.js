@@ -26,7 +26,7 @@ const finished=m=>['FINISHED','AWARDED'].includes(m.status);
 function status(m){if(pendingMatch(m))return 'Awaiting update';return liveMatchClock(m)?.label??(finished(m)?'FT':upcoming(m)?clock(m.utcDate):String(m.status||'').replaceAll('_',' '))}
 function displayClock(m,now=Date.now()){return liveMatchClock(m,now,clockSnapshots.get(String(m.id)))}
 function clockTitle(v){return v?.source==='DataSportsAPI'?'Match clock from DataSportsAPI':v?.unavailable?'Exact match minute unavailable from the provider':'Provider-reported match status or minute'}
-function clockNode(tag,m,cls){const n=e(tag,status(m),cls);const id=String(m.id);if(isLive(m)){n.dataset.matchClock=id;const snap=syncClockSnapshot(m,clockSnapshots.get(id));if(snap)clockSnapshots.set(id,snap);else clockSnapshots.delete(id);const v=displayClock(m);if(v)n.textContent=translateText(v.label);n.title=translateText(clockTitle(v));n.classList.toggle('estimated-clock',!!v?.estimated);clockMatches.set(id,m)}else{clockSnapshots.delete(id);visibleClockStates.delete(id)}return n}
+function clockNode(tag,m,cls){const n=e(tag,status(m),cls);const id=String(m.id);if(isLive(m)){n.dataset.matchClock=id;const snap=syncClockSnapshot(m,clockSnapshots.get(id));if(snap)clockSnapshots.set(id,snap);else clockSnapshots.delete(id);const v=displayClock(m);if(v)n.textContent=translateText(v.label);n.title=translateText(clockTitle(v));n.classList.toggle('estimated-clock',!!v?.estimated);clockMatches.set(id,m)}else{clockSnapshots.delete(id);clockMatches.delete(id)}return n}
 const name=t=>t?.shortName||t?.name||'TBD';
 const compId=c=>c?.id??c?.code;
 const clockSnapshots=new Map(),clockMatches=new Map(),matchStore=new Map(), compStore=new Map(), teamStore=new Map();
