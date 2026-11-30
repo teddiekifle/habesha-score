@@ -68,7 +68,7 @@ export function createHighlightly({request,findFixture,err}){
  }
  async function leagues(){
   const year=new Date().getUTCFullYear();
-  const [broadResult,priority]=await Promise.all([Promise.allSettled([pages('leagues',{season:year},3600000*12,3,500)]).then(x=>x[0]),Promise.allSettled(['ET','SA','US'].map(countryCode=>pages('leagues',{countryCode,season:year},3600000*12,1,100)))]);
+  const [broadResult,priority]=await Promise.all([Promise.allSettled([pages('leagues',{season:year},3600000*12,3,500)]).then(x=>x[0]),Promise.allSettled(['ET','SA','US'].map(countryCode=>pages('leagues',{countryCode},3600000*12,2,100)))]);
   const broad=broadResult.status==='fulfilled'?broadResult.value:{items:[],partial:true};
   if(broadResult.status==='rejected'&&priority.every(r=>r.status==='rejected'))throw broadResult.reason;
   const all=[...broad.items,...priority.flatMap(r=>r.status==='fulfilled'?r.value.items:[])].map(l=>hlLeague(l)).filter(Boolean);
