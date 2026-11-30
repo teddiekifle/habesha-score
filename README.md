@@ -55,3 +55,9 @@ Form is computed from actual completed matches before kickoff. Match clock displ
 ## Startup and AI analysis improvements
 Render free compute can sleep after idle time. A returning browser with the installed service worker can load the cached app shell immediately while a foreground data request wakes the backend. First-time visitors may still see Render's own startup page; eliminating cold starts requires an always-on hosting plan or separately hosted static frontend. No artificial background keep-alive requests are used.
 AI analysis now gathers available completed team fixtures, head-to-head and standings context before generating a structured report with the free OpenRouter router. Missing evidence is explicitly acknowledged. Report requests remain on-demand, cached and quota-limited.
+
+## Ownership
+© 2026 teddiekifle — Habesha Score. All rights reserved for original work. See [COPYRIGHT.md](COPYRIGHT.md). Third-party sports content remains subject to the respective owners' rights and provider terms.
+
+## Quality assurance
+Run `npm test` for deterministic functional, regression, defensive security and local performance checks. Provider requests in the automated tests are mocked; production API access and real-time data require an authorized valid subscription. Browser usability and responsive checks are tracked separately in QA.md.

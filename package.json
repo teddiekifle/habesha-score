@@ -1,1 +1,14 @@
-{"name":"habesha-score","version":"1.0.0","private":true,"type":"module","engines":{"node":">=22.15"},"scripts":{"start":"node --env-file-if-exists=.env server.mjs","test":"node --test"}}
+{
+  "name": "habesha-score",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.mjs",
+    "test": "node --test",
+    "check": "node --check server.mjs && node --check integrations.mjs && node --check public/app.js && node --check public/match-clock.js && node --check public/sw.js"
+  }
+}

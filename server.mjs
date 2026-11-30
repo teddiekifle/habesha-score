@@ -79,11 +79,24 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
     const venue=rich.venue||m.venue;
     return {recentForm,headToHead,standings,standingsRetrievedAt:new Date().toISOString(),...(venue?{venue}:{}),...(events.length?{events}:{}),...(stats?.home&&stats?.away&&Object.keys(stats.home).length&&Object.keys(stats.away).length?{statistics:stats}:{}),formations,...(rich.source?{detailSource:rich.source}:{})};
   }
-  return http.createServer(async(req,res)=>{
-    const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data))};
+  const budgets=new Map();
+  const securityHeaders={'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=()','Content-Security-Policy':"default-src 'self'; img-src 'self' https: data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"};
+  return http.createServer({requestTimeout:90000,headersTimeout:10000,maxHeaderSize:16384},async(req,res)=>{
+    for(const [key,val] of Object.entries(securityHeaders))res.setHeader(key,val);
+    const json=(status,data)=>{if(res.headersSent)return;res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(data))};
     try{
+      if(!req.url||req.url.length>2048)return json(414,{error:'Request URL too long'});
       const u=new URL(req.url,'http://localhost');
-      if(req.method!=='GET') return json(405,{error:'Method not allowed'});
+      if(req.method!=='GET'){res.setHeader('Allow','GET');return json(405,{error:'Method not allowed'})}
+      if(u.pathname.startsWith('/api/')&&u.pathname!=='/api/status'){
+        const now=Date.now(),ip=req.socket.remoteAddress||'unknown';const costly=/\/(preview|news)$/.test(u.pathname);
+        const key=ip+'|'+(costly?'costly':'normal'),limit=costly?12:180;let b=budgets.get(key);
+        if(!b||now-b.start>=60000){b={start:now,count:0};budgets.set(key,b)}
+        if(b.count>=limit){res.setHeader('Retry-After',String(Math.max(1,Math.ceil((b.start+60000-now)/1000))));return json(429,{error:'Too many requests. Please wait a moment.'})}
+        b.count++;
+        if(budgets.size>1000)for(const [k,v] of budgets)if(now-v.start>=60000)budgets.delete(k);
+        if(budgets.size>2000)budgets.delete(budgets.keys().next().value);
+      }
       if(u.pathname==='/api/status') return json(200,{configured:!!token,provider:'football-data.org',integrations:extras.configured});
       if(u.pathname==='/api/matches'){
         const date=u.searchParams.get('date');
@@ -156,10 +169,11 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       const player=u.pathname.match(/^\/api\/players\/(\d+)$/);
       if(player)return json(200,await provider('/persons/'+player[1],300000));
       const files={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/match-clock.js':'match-clock.js','/icon.svg':'icon.svg','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js'};
-      const file=files[u.pathname]; if(!file)return json(404,{error:'Not found'});
+      const file=Object.hasOwn(files,u.pathname)?files[u.pathname]:null; if(!file)return json(404,{error:'Not found'});
       const types={html:'text/html; charset=utf-8',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webmanifest:'application/manifest+json'};
-      res.writeHead(200,{'Content-Type':types[file.split('.').pop()],'X-Habesha-App':'1','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; img-src 'self' https: data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'"});
-      res.end(await readFile(new URL(file,root)));
+      const bytes=await readFile(new URL(file,root));
+      res.writeHead(200,{'Content-Type':types[file.split('.').pop()],'X-Habesha-App':'1','Cache-Control':'no-cache','Content-Length':bytes.length});
+      res.end(bytes);
     }catch(e){json(e.status||502,{error:e.status?e.message:'Unable to load sports data. Please retry.'})}
   });
 }
