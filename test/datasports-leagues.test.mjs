@@ -55,3 +55,42 @@ test('failed Highlightly Ethiopian standings fall back to the same DataSportsAPI
  const r=await fetch(base+'/api/standings/hl-309697');assert.equal(r.status,200);const x=await r.json();assert.equal(x.providerLeagueId,'ds-42');assert.equal(x.providerSource,'DataSportsAPI');assert.equal(x.standings[0].table[0].team.id,'ds-11');assert.equal(x.standings[0].table[0].points,29);
  }finally{await new Promise(resolve=>host.close(resolve))}
 });
+
+test('Highlightly club profiles join only one verified same-league team and expose squad and fixtures',async()=>{
+ const {createServer}=await import('../server.mjs');
+ const hs={id:309697,name:'Premier League',country:{name:'Ethiopia'},seasons:[{season:new Date().getUTCFullYear()}]};
+ const hc={id:100,name:'Ethiopian Coffee'},amb={id:101,name:'Saint George'},wrong={id:102,name:'Wrong Country Club'};
+ const dsTeams=[home,{id:12,name:'Saint George'},{id:14,name:'Saint George'},{id:15,name:'Wrong Country Club'}];
+ const host=await new Promise(resolve=>{
+  const server=createServer({token:'mock',sportsKey:'',sportmonksKey:'',highlightlyKey:'hl',clockKey:'ds',fetcher:async url=>{
+   if(url.includes('football-data.org'))return Response.json({competitions:[]});
+   if(url.includes('highlightly.net')){
+    if(url.includes('/leagues?'))return Response.json({data:[hs],pagination:{totalCount:1}});
+    if(url.includes('/standings?'))return Response.json({data:{groups:[{standings:[hc,amb,wrong].map(team=>({team,position:1}))}]}});
+    if(url.includes('/teams/100'))return Response.json({data:hc});
+    if(url.includes('/teams/101'))return Response.json({data:amb});
+    if(url.includes('/teams/102'))return Response.json({data:wrong});
+   }
+   if(url.includes('datasportsapi.com')){
+    if(url.includes('/leagues?'))return Response.json({data:url.includes('country=ET')?[league]:[]});
+    if(url.includes('/42/seasons'))return Response.json({data:[{id:99}]});
+    if(url.includes('/42/standings'))return Response.json({data:[{rows:dsTeams.map(team=>({team,position:1}))}]});
+    if(url.includes('/teams/11/squad'))return Response.json({data:[{id:23,name:'Example Player'}]});
+    if(url.includes('/teams/11/fixtures'))return Response.json({data:[fixture,{...fixture,id:28,home:{id:21,name:'Other'},away:{id:22,name:'Another'}}]});
+    if(url.includes('/teams/11'))return Response.json({data:{...home,country:{name:'Ethiopia'},venue:{name:'Stadium'},foundedOn:'1976-01-01',colors:{primary:'#fac000',secondary:'#006633'},manager:{name:'Example Coach'}}});
+    if(url.includes('/teams/15'))return Response.json({data:{id:15,name:wrong.name,country:{name:'United States'}}});
+   }
+   return Response.json({data:[]});
+  }});server.listen(0,'127.0.0.1',()=>resolve(server));
+ });
+ try{
+  const base='http://127.0.0.1:'+host.address().port,read=async path=>{const r=await fetch(base+path);assert.equal(r.status,200);return r.json()};
+  await read('/api/competitions');await read('/api/competitions/hl-309697/teams');
+  const t=await read('/api/teams/hl-100');assert.equal(t.id,'hl-100');assert.equal(t.linkedTeamId,'ds-11');assert.equal(t.founded,'1976');assert.equal(t.clubColors,'#fac000 / #006633');assert.equal(t.coachVerification.status,'provider-reported');
+  assert.equal((await read('/api/teams/hl-100/squad')).squad[0].id,'ds-23');
+  assert.deepEqual((await read('/api/teams/hl-100/matches')).matches.map(m=>m.id),['ds-13']);
+  assert.equal((await read('/api/teams/hl-101')).linkedTeamId,undefined);
+  assert.equal((await read('/api/teams/hl-102')).linkedTeamId,undefined);
+  assert.deepEqual((await read('/api/teams/hl-101/squad')).squad,[]);
+ }finally{await new Promise(resolve=>host.close(resolve))}
+});

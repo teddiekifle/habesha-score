@@ -61,13 +61,14 @@ export function createDataSportsLeagues({request,err}){
  async function match(id){const d=await request('fixtures/'+id.slice(3),60000),m=dsMatch(d?.data);if(!m||m.id!==id)throw err('Match unavailable.',404);return m}
  async function team(id){
   const d=await request('teams/'+id.slice(3),86400000),t=d?.data,basic=dsTeam(t);if(!basic||basic.id!==id)throw err('Club unavailable.',404);
-  return {...basic,area:{name:t.country?.name},venue:t.venue?.name,founded:t.foundedOn?.slice(0,4),coach:t.manager?.name?{name:t.manager.name}:null};
+  const colors=[t.colors?.primary,t.colors?.secondary].filter(x=>typeof x==='string'&&/^#[0-9a-f]{6}$/i.test(x));
+  return {...basic,source:'DataSportsAPI',area:{name:t.country?.name},venue:t.venue?.name,founded:typeof t.foundedOn==='string'&&/^\d{4}/.test(t.foundedOn)?t.foundedOn.slice(0,4):null,clubColors:colors.length?[...new Set(colors)].join(' / '):null,coach:t.manager?.name?{name:t.manager.name}:null};
  }
  async function squad(id){const d=await request('teams/'+id.slice(3)+'/squad',43200000);return {squad:rows(d).map(dsPlayer).filter(Boolean)}}
  async function teamMatches(id,recentOnly=false){
   const r=await Promise.allSettled((recentOnly?['recent']:['recent','upcoming']).map(type=>request('teams/'+id.slice(3)+'/fixtures?'+query({type,page:0}),900000)));
   const good=r.filter(x=>x.status==='fulfilled'&&Array.isArray(x.value?.data));if(!good.length)throw err('Club fixtures unavailable.',404);
-  return {matches:[...new Map(good.flatMap(x=>rows(x.value)).map(dsMatch).filter(Boolean).map(m=>[m.id,m])).values()].sort((a,b)=>Date.parse(a.utcDate)-Date.parse(b.utcDate))};
+  return {matches:[...new Map(good.flatMap(x=>rows(x.value)).map(dsMatch).filter(m=>m&&[m.home.id,m.away.id].includes(id)).map(m=>[m.id,m])).values()].sort((a,b)=>Date.parse(a.utcDate)-Date.parse(b.utcDate))};
  }
  async function form(id,since,before){const d=await teamMatches(id,true);return {matches:d.matches.filter(m=>m.status==='FINISHED'&&m.utcDate.slice(0,10)>=since&&m.utcDate.slice(0,10)<=before&&Number.isInteger(m.score.home)&&Number.isInteger(m.score.away)&&[m.home.id,m.away.id].includes(id))}}
  async function player(id){const d=await request('players/'+id.slice(3),86400000),p=dsPlayer(d?.data);if(!p||p.id!==id)throw err('Player profile unavailable.',404);return p;}

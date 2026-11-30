@@ -54,8 +54,9 @@ export function hlRatings(raw,m){
  return ratings;
 }
 export function createHighlightly({request,findFixture,err}){
- const links=new Map(),matchesById=new Map(),leaguesById=new Map();
- function remember(m){if(m){if(matchesById.size>=2500)matchesById.delete(matchesById.keys().next().value);matchesById.set(m.id,m);leaguesById.set(m.competition.id,m.competition)}return m}
+ const links=new Map(),matchesById=new Map(),leaguesById=new Map(),clubLeagues=new Map();
+ function rememberClub(t,l){if(!t||!l?.id)return t;if(clubLeagues.size>=4000&&!clubLeagues.has(t.id))clubLeagues.delete(clubLeagues.keys().next().value);const leagues=clubLeagues.get(t.id)||new Map();leagues.set(l.id,l);clubLeagues.set(t.id,leagues);return t}
+ function remember(m){if(m){if(matchesById.size>=2500)matchesById.delete(matchesById.keys().next().value);matchesById.set(m.id,m);leaguesById.set(m.competition.id,m.competition);rememberClub(m.home,m.competition);rememberClub(m.away,m.competition)}return m}
  const params=x=>new URLSearchParams(x).toString();
  async function pages(path,q,ttl,max=2,limit=200){
   const items=[];let offset=0;for(let i=0;i<max;i++){
@@ -118,7 +119,7 @@ export function createHighlightly({request,findFixture,err}){
   if(kind==='matches'){const d=await pages('matches',{leagueId:id.slice(3),season:l.seasonId},900000,3,200);return {matches:d.items.map(hlMatch).filter(Boolean).map(remember),partial:d.partial}}
   if(kind==='standings'||kind==='teams'){
    const d=one(await request('standings?'+params({leagueId:id.slice(3),season:l.seasonId}),600000));
-   const standings=(d?.groups||[]).map(g=>({type:'TOTAL',group:g.name,table:(g.standings||[]).map(x=>({position:x.position,team:hlTeam(x.team),points:x.points,playedGames:x.total?.games,won:x.total?.wins,draw:x.total?.draws,lost:x.total?.loses,goalDifference:Number.isFinite(x.total?.scoredGoals)&&Number.isFinite(x.total?.receivedGoals)?x.total.scoredGoals-x.total.receivedGoals:null})).filter(x=>x.team)}));
+   const standings=(d?.groups||[]).map(g=>({type:'TOTAL',group:g.name,table:(g.standings||[]).map(x=>({position:x.position,team:rememberClub(hlTeam(x.team),l),points:x.points,playedGames:x.total?.games,won:x.total?.wins,draw:x.total?.draws,lost:x.total?.loses,goalDifference:Number.isFinite(x.total?.scoredGoals)&&Number.isFinite(x.total?.receivedGoals)?x.total.scoredGoals-x.total.receivedGoals:null})).filter(x=>x.team)}));
    return kind==='standings'?{standings}:{teams:[...new Map(standings.flatMap(g=>g.table.map(x=>[x.team.id,x.team]))).values()]};
   }
   throw err('This league feature is not supplied by Highlightly.',404);
@@ -127,7 +128,10 @@ export function createHighlightly({request,findFixture,err}){
   const rows=list(await request('last-five-games?teamId='+id.slice(3),300000)).map(hlMatch).filter(Boolean);
   return {matches:rows.filter(m=>m.status==='FINISHED'&&[m.home.id,m.away.id].includes(id)&&m.utcDate.slice(0,10)>=since&&m.utcDate.slice(0,10)<=before&&Number.isInteger(m.score.home)&&Number.isInteger(m.score.away)).sort((a,b)=>Date.parse(a.utcDate)-Date.parse(b.utcDate))};
  }
- async function team(id){const t=hlTeam(one(await request('teams/'+id.slice(3),86400000)));if(!t||t.id!==id)throw err('Club unavailable.',404);return t}
+ async function team(id){const t=hlTeam(one(await request('teams/'+id.slice(3),86400000)));if(!t||t.id!==id)throw err('Club unavailable.',404);
+  if(!clubLeagues.has(id)){try{for(const m of list(await request('last-five-games?teamId='+id.slice(3),300000)).map(hlMatch).filter(Boolean)){if([m.home.id,m.away.id].includes(id))remember(m)}}catch{}}
+  return {...t,runningCompetitions:[...(clubLeagues.get(id)?.values()||[])]};
+ }
  async function player(id){const p=hlPlayer(one(await request('players/'+id.slice(3),86400000)));if(!p||p.id!==id)throw err('Player unavailable.',404);return p}
  async function search(query){const d=await pages('players',{name:query},3600000,1,20);return {players:d.items.map(hlPlayer).filter(Boolean),available:true,source:'Highlightly',partial:d.partial}}
  async function h2h(m){const x=await matched(m);const d=await request('head-2-head?'+params({teamIdOne:x.home.id.slice(3),teamIdTwo:x.away.id.slice(3)}),3600000);return {matches:list(d).map(hlMatch).filter(Boolean)}}

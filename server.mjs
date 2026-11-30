@@ -126,6 +126,48 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
     if(original)return {...original,providerLeagueId:id,coverageWarning:'No records were returned by the connected providers for this competition.'};
     throw publicError(kind==='standings'?'League standings are temporarily unavailable from the connected providers.':'League data is temporarily unavailable from the connected providers.',failure?.status===429?429:502);
   }
+  // Cross-provider club IDs are only linked after a unique same-league match.
+  const clubNameKey=n=>String(n||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/\s+(?:a?fc|cf)$/,'').replace(/[^a-z0-9]/g,'');
+  const clubAreaKey=n=>String(n||'').toLowerCase().replace(/[^a-z]/g,'').replace(/^(usa|unitedstatesofamerica)$/,'unitedstates');
+  const clubLinks=new Map();
+  // Both league rosters independently identify this Saudi club; validated live on 2026-11-30.
+  const verifiedClubLinks=new Map([['hl-2501873',{id:'ds-112244',name:'Al-Nassr',area:'Saudi Arabia'}]]);
+  async function secondaryClubProfile(id){
+    if(id.startsWith('ds-'))return applyClubFacts(await clockFeed.leagues.team(id));
+    const original=await extras.secondaryTeam(id);
+    const basic=applyClubFacts(original);
+    if(!id.startsWith('hl-')||!clockFeed.configured)return basic;
+    const name=clubNameKey(original.name);
+    if(!name)return basic;
+    const cached=clubLinks.get(id),verified=verifiedClubLinks.get(id);
+    let candidates=[];
+    if(verified&&clubNameKey(verified.name)===name)candidates.push(verified);
+    if(cached&&Date.now()-cached.at<86400000)candidates.push(cached);
+    const check=async c=>{
+      try{const profile=await clockFeed.leagues.team(c.id);
+        if(profile.id!==c.id||clubNameKey(profile.name)!==name||!clubAreaKey(c.area)||clubAreaKey(profile.area?.name)!==clubAreaKey(c.area))return null;
+        if(clubLinks.size>=1000)clubLinks.delete(clubLinks.keys().next().value);
+        clubLinks.set(id,{...c,at:Date.now()});
+        return applyClubFacts({...original,...profile,id:original.id,name:original.name,shortName:original.shortName,crest:original.crest||profile.crest,source:original.source,profileSource:'DataSportsAPI',linkedTeamId:profile.id});
+      }catch{return null}
+    };
+    for(const c of candidates){const t=await check(c);if(t)return t}
+    const leagues=original.runningCompetitions||[];
+    if(!leagues.length)return basic;
+    if(![...leagueCatalog.keys()].some(k=>k.startsWith('ds-')))await getLeagueDirectory();
+    for(const l of leagues.slice(0,4)){
+      const area=l.area?.name;if(!area||/^(international|world|europe|asia|africa)$/i.test(area))continue;
+      const alternatives=[...leagueCatalog.values()].filter(c=>String(c.id).startsWith('ds-')&&leagueKey(c)===leagueKey(l));
+      if(alternatives.length!==1)continue;
+      try{
+        const data=await clockFeed.leagues.competition(alternatives[0].id,'teams');
+        const matches=(data.teams||[]).filter(t=>clubNameKey(t.name)===name);
+        if(matches.length!==1)continue;
+        const t=await check({id:matches[0].id,area});if(t)return t;
+      }catch{}
+    }
+    return basic;
+  }
   async function secondaryRecentContext(m){
     const before=Date.parse(m.utcDate);if(!Number.isFinite(before))return {recentForm:[]};
     const date=new Date(before).toISOString().slice(0,10),since=new Date(before-90*86400000).toISOString().slice(0,10);
@@ -253,8 +295,13 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       const secondaryForm=u.pathname.match(/^\/api\/teams\/((?:sm|af|hl|ds)-\d+)\/form$/);
       if(secondaryForm){const date=u.searchParams.get('before');if(!validDate(date))return json(400,{error:'Invalid date'});const since=new Date(Date.parse(date)-90*86400000).toISOString().slice(0,10);return json(200,await secondaryFormFor(secondaryForm[1],since,date))}
       const secondaryTeam=u.pathname.match(/^\/api\/teams\/((?:sm|af|hl|ds)-\d+)$/);
-      if(secondaryTeam){const id=secondaryTeam[1];return json(200,id.startsWith('ds-')?await clockFeed.leagues.team(id):applyClubFacts(await extras.secondaryTeam(id)))}
-      const dsTeamFeature=u.pathname.match(/^\/api\/teams\/(ds-\d+)\/(squad|matches)$/);if(dsTeamFeature)return json(200,dsTeamFeature[2]==='squad'?await clockFeed.leagues.squad(dsTeamFeature[1]):await clockFeed.leagues.teamMatches(dsTeamFeature[1]));
+      if(secondaryTeam){const id=secondaryTeam[1];return json(200,await secondaryClubProfile(id))}
+      const dsTeamFeature=u.pathname.match(/^\/api\/teams\/((?:ds|hl)-\d+)\/(squad|matches)$/);
+      if(dsTeamFeature){
+        const [,id,kind]=dsTeamFeature,linked=id.startsWith('ds-')?id:(await secondaryClubProfile(id)).linkedTeamId;
+        if(!linked)return json(200,{[kind]:[],coverageWarning:'This club feature is not supplied by the connected providers.'});
+        return json(200,kind==='squad'?await clockFeed.leagues.squad(linked):await clockFeed.leagues.teamMatches(linked));
+      }
       const team=u.pathname.match(/^\/api\/teams\/(\d+)(?:\/(matches))?$/);
       if(team){
         if(!team[2])return json(200,applyClubFacts(await provider('/teams/'+team[1],300000)));
