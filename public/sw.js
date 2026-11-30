@@ -1,6 +1,6 @@
 // Serve a complete, versioned local shell immediately for returning visitors.
 // API data is never cached here; user-initiated requests wake the backend.
-const CACHE='habesha-shell-v19';
+const CACHE='habesha-shell-v20';
 const SHELL=['/','/styles.css','/app.js','/match-clock.js','/icon.svg','/manifest.webmanifest'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
   const c=await caches.open(CACHE);

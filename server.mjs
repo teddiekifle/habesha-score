@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {applyClubFacts} from './club-facts.mjs';
 import {boundedJson,createWindowLimit,publicError} from './defensive.mjs';
 import {createIntegrations,mergeFeeds} from './integrations.mjs';
 import { readFile } from 'node:fs/promises';
@@ -190,7 +191,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       const secondaryTeam=u.pathname.match(/^\/api\/teams\/((?:sm|af)-\d+)$/);
       if(secondaryTeam)return json(200,await extras.secondaryTeam(secondaryTeam[1]));
       const team=u.pathname.match(/^\/api\/teams\/(\d+)(?:\/(matches))?$/);
-      if(team){const d=await provider('/teams/'+team[1]+(team[2]?'/matches?limit=20':''),300000);return json(200,team[2]?{matches:(d.matches??[]).map(normalize)}:d);}
+      if(team){const d=await provider('/teams/'+team[1]+(team[2]?'/matches?limit=20':''),300000);return json(200,team[2]?{matches:(d.matches??[]).map(normalize)}:applyClubFacts(d));}
       const player=u.pathname.match(/^\/api\/players\/(\d+)$/);
       if(player)return json(200,await provider('/persons/'+player[1],300000));
       const files={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/match-clock.js':'match-clock.js','/icon.svg':'icon.svg','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js'};
