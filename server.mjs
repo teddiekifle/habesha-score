@@ -112,7 +112,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       const detail=u.pathname.match(/^\/api\/matches\/(\d+)$/);
       if(detail){const data=await provider('/matches/'+detail[1],60000,true);const prev=observed.get(data.id);const m=prev?reconcileMatch(prev,data):data;observed.set(m.id,m);return json(200,{...normalize(m),category:matchCategory(m)})}
       const rich=u.pathname.match(/^\/api\/matches\/(\d+)\/(rich|preview|news)$/);
-      if(rich){const m=normalize(await provider('/matches/'+rich[1],60000,true));if(rich[2]==='rich')return json(200,await extras.details(m));if(rich[2]==='preview'){if(!extras.configured.ai)return json(503,{error:'Add OPENROUTER_API_KEY on Render to enable AI analysis.'});const context=await analysisContext(m);return json(200,await extras.preview(m,u.searchParams.get('lang')==='am'?'am':'en',context));}return json(200,await extras.news((m.home?.name||'')+' '+(m.away?.name||'')+' football news'));}
+      if(rich){const m=normalize(await provider('/matches/'+rich[1],60000,true));if(rich[2]==='rich')return json(200,await extras.details(m));if(rich[2]==='preview'){const context=await analysisContext(m);return json(200,await extras.preview(m,u.searchParams.get('lang')==='am'?'am':'en',context));}return json(200,await extras.news((m.home?.name||'')+' '+(m.away?.name||'')+' football news'));}
       if(u.pathname==='/api/news')return json(200,await extras.news());
       const standings=u.pathname.match(/^\/api\/standings\/(\d+|[A-Z0-9]{2,5})$/);
       if(standings){
