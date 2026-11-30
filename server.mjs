@@ -77,7 +77,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
     const events=(rich.events||[]).filter(x=>x.type||x.player).slice(0,60);
     const formations={home:rich.formations?.home||m.formations?.home,away:rich.formations?.away||m.formations?.away};
     const venue=rich.venue||m.venue;
-    return {recentForm,headToHead,standings,...(venue?{venue}:{}),...(events.length?{events}:{}),...(stats?.home&&stats?.away&&Object.keys(stats.home).length&&Object.keys(stats.away).length?{statistics:stats}:{}),formations,...(rich.source?{detailSource:rich.source}:{})};
+    return {recentForm,headToHead,standings,standingsRetrievedAt:new Date().toISOString(),...(venue?{venue}:{}),...(events.length?{events}:{}),...(stats?.home&&stats?.away&&Object.keys(stats.home).length&&Object.keys(stats.away).length?{statistics:stats}:{}),formations,...(rich.source?{detailSource:rich.source}:{})};
   }
   return http.createServer(async(req,res)=>{
     const json=(status,data)=>{res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data))};

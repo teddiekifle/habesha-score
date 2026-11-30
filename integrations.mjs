@@ -28,6 +28,14 @@ export function mapSportmonks(f){
   return {source:'Sportmonks',fixtureId:f.id,venue:f.venue?.name??null,providerMinute:period?.minutes??null,providerSeconds:period?.seconds??null,providerPhase:period?String(period.type_id):null,statistics:{home:stats(home),away:stats(away)},lineups:{home:players(home,11),away:players(away,11)},formations:{home:formation(home),away:formation(away)},events:(f.events||[]).map(x=>({minute:x.minute,extra:x.extra_minute,team: (f.participants||[]).find(t=>t.id===x.participant_id)?.name,player:x.player_name,type:x.type?.name||'Event',detail:x.info||x.addition||x.type?.name})),substitutes:{home:players(home,12),away:players(away,12)}};
 }
 function answerText(d){const value=d?.choices?.[0]?.message?.content;if(typeof value==='string')return value.trim();if(Array.isArray(value))return value.filter(x=>x.type==='text'&&typeof x.text==='string').map(x=>x.text).join(' ').trim();return ''}
+export function standingsSnapshot(rows=[],asOf=null){
+  const lines=['## Latest league standings (provider snapshot)'];
+  if(!rows.length)return lines.concat('League standings unavailable.').join('\n\n');
+  lines.push('These are the standings returned by the provider'+(asOf?' when retrieved '+asOf.slice(0,10)+' UTC':' at the time of retrieval')+'. They are not a verified pre-kickoff table, and may already include the result of this match.');
+  for(const t of rows)lines.push(t.team+': position '+(t.position??'–')+', '+(t.points??'–')+' points from '+(t.played??'–')+' games, goal difference '+(t.goalDifference??'–')+'.');
+  if(rows.length===2&&rows.every(t=>Number.isFinite(t.points))){const [a,b]=[...rows].sort((x,y)=>y.points-x.points);lines.push(a.points===b.points?'Both teams have the same number of points in this snapshot.':a.team+' has '+(a.points-b.points)+' more points than '+b.team+' in this snapshot.')}
+  return lines.join('\n\n');
+}
 export function factualReport(f){
   const lines=['## Match overview',f.home+' vs '+f.away+' · '+(f.competition||'Football'), 'Status: '+(f.status||'Not reported')+(Number.isFinite(f.score?.home)&&Number.isFinite(f.score?.away)?' · Score: '+f.score.home+'–'+f.score.away:' · Score not reported')+'.'];
   if(Number.isFinite(f.halfTime?.home)&&Number.isFinite(f.halfTime?.away))lines.push('Half-time: '+f.halfTime.home+'–'+f.halfTime.away+'.');
@@ -36,7 +44,7 @@ export function factualReport(f){
   lines.push('## Recent form');
   for(const t of f.recentForm||[]){let w=0,d=0,l=0,gf=0,ga=0;const results=[];for(const r of t.results||[]){const home=r.home===t.team;if(!home&&r.away!==t.team)continue;const a=home?r.score?.home:r.score?.away,b=home?r.score?.away:r.score?.home;if(!Number.isFinite(a)||!Number.isFinite(b))continue;gf+=a;ga+=b;if(a>b)w++;else if(a===b)d++;else l++;results.push(r.home+' '+r.score.home+'–'+r.score.away+' '+r.away)}lines.push(t.team+': '+(results.length?w+' wins, '+d+' draws, '+l+' losses in '+results.length+' recorded games; '+gf+' goals for, '+ga+' against. '+results.join('; ')+'.':'Recent results unavailable.'))}
   if(!(f.recentForm||[]).length)lines.push('Recent results unavailable.');
-  lines.push('## League context');for(const t of f.standings||[])lines.push(t.team+': position '+(t.position??'–')+', '+(t.points??'–')+' points from '+(t.played??'–')+' games, goal difference '+(t.goalDifference??'–')+'.');if(!f.standings?.length)lines.push('League standings unavailable.');
+  lines.push(standingsSnapshot(f.standings,f.standingsRetrievedAt));
   lines.push('## Head-to-head');if(f.headToHead?.length)for(const r of f.headToHead)lines.push(r.home+' '+r.score.home+'–'+r.score.away+' '+r.away+' ('+String(r.date).slice(0,10)+').');else lines.push('Previous meetings unavailable.');
   lines.push('## What to watch');if(f.formations?.home||f.formations?.away)lines.push('Reported formations: '+(f.formations.home||'unavailable')+' vs '+(f.formations.away||'unavailable')+'.');else lines.push('Confirmed formations and tactical information are not available.');lines.push('This report summarizes available provider records; it does not invent tactical conclusions or missing statistics.');
   return lines.join('\n\n');
@@ -73,11 +81,14 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,sportsMode=
     const result=(text,source,extra={})=>({text,source,coverage,generatedAt:new Date().toISOString(),...extra});
     const fallback=()=>result(factualReport(facts),'Data-based report (AI unavailable)',{fallback:true,note:'The AI provider returned no usable analysis. This report uses available match records instead.'});
     if(!routerKey)return fallback();
-    const base='report-v4|'+m.id+'|'+lang+'|'+m.status+'|'+JSON.stringify(m.score);
-    const prompt='Write a professional football report in '+(lang==='am'?'Amharic':'English')+' using supplied facts only. Aim for 350–500 words if evidence permits. Use headings: Match overview, Recent form, League context, Head-to-head, Recorded match events (venue, goals, scorers and minute when actually supplied), Tactical observations, Key takeaways. Distinguish evidence from interpretation. Never invent missing statistics, lineups, injuries, results or quotes; mention missing evidence briefly. Do not provide betting advice. Output only the finished report.';
-    const call=(suffix,p,tokens)=>request('OpenRouter',base+suffix,900000,25,'https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+routerKey,'Content-Type':'application/json','X-Title':'Habesha Score'},body:JSON.stringify({model:'openrouter/free',max_tokens:tokens,temperature:0.3,reasoning:{effort:'none'},messages:[{role:'system',content:p},{role:'user',content:JSON.stringify(facts)}]})});
-    try{const d=await call('|full',prompt,3000);return result(answerText(d),'AI-generated match report')}catch(first){
-      if(first.message==='AI model returned no visible text.'){try{const d=await call('|retry','Write a clear football match report with headings, based only on the supplied data. Return final prose, not reasoning. '+(lang==='am'?'Write in Amharic.':'Write in English.'),2200);return result(answerText(d),'AI-generated match report')}catch{}}
+    const base='report-v5|'+m.id+'|'+lang+'|'+m.status+'|'+JSON.stringify(m.score);
+    const prompt='Write a professional football report in '+(lang==='am'?'Amharic':'English')+' using supplied facts only. Aim for 350–500 words if evidence permits. Use headings: Match overview, Recent form, Head-to-head, Recorded match events (venue, goals, scorers and minute when actually supplied), Tactical observations, Key takeaways. Distinguish evidence from interpretation. Do not discuss league table positions, points, points gaps, remaining fixtures or hypothetical changes to standings. A separate deterministic standings section is provided by the app; no pre-kickoff table is supplied. Never infer one. Never invent missing statistics, lineups, injuries, results or quotes; mention missing evidence briefly. Do not provide betting advice. Output only the finished report.';
+    const {standings,standingsRetrievedAt,...modelFacts}=facts;
+    const officialTable=standingsSnapshot(standings,standingsRetrievedAt);
+    const safeReport=d=>{const resultText=answerText(d);if(lang!=='am'&&/(?:\d+\s*(?:points?|pts|fixtures remaining|games remaining)|(?:points?|pts)\s+(?:lead|gap)|(?:top|second|third)\s+(?:of the table|place)|pre[- ]kickoff\s+standings)/i.test(resultText))return fallback();return result(resultText+'\n\n'+officialTable,'AI-generated match report')};
+    const call=(suffix,p,tokens)=>request('OpenRouter',base+suffix,900000,25,'https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{Authorization:'Bearer '+routerKey,'Content-Type':'application/json','X-Title':'Habesha Score'},body:JSON.stringify({model:'openrouter/free',max_tokens:tokens,temperature:0.3,reasoning:{effort:'none'},messages:[{role:'system',content:p},{role:'user',content:JSON.stringify(modelFacts)}]})});
+    try{const d=await call('|full',prompt,3000);return safeReport(d)}catch(first){
+      if(first.message==='AI model returned no visible text.'){try{const d=await call('|retry','Write a clear football match report with headings, based only on the supplied data. Return final prose, not reasoning. Do not discuss table positions, points, points gaps or remaining league fixtures; these are calculated separately. '+(lang==='am'?'Write in Amharic.':'Write in English.'),2200);return safeReport(d)}catch{}}
       return fallback();
     }
   }
