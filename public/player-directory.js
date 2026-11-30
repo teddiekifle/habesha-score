@@ -11,8 +11,8 @@ export function sportmonksPlayer(p){
  return {id:'sm-'+p.id,name,crest:p.image_path||null,nationality:p.nationality?.name||null,position:p.position?.name||null,dateOfBirth:p.date_of_birth||null,source:'Sportmonks'};
 }
 export function ratingPlayerReference(row,source){
- if(source!=='Sportmonks'||!Number.isSafeInteger(Number(row?.providerPlayerId))||Number(row.providerPlayerId)<=0||!row.name)return null;
- return {id:'sm-'+row.providerPlayerId,name:row.name,crest:row.photo||null,source};
+ if(!['Sportmonks','Highlightly'].includes(source)||!Number.isSafeInteger(Number(row?.providerPlayerId))||Number(row.providerPlayerId)<=0||!row.name)return null;
+ return {id:(source==='Highlightly'?'hl-':'sm-')+row.providerPlayerId,name:row.name,crest:row.photo||null,source};
 }
 
 const personName=value=>String(value??'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
