@@ -1,5 +1,6 @@
 // Interface copy is localized without altering provider identifiers, scores, names or route keys.
 const am = Object.freeze({
+ 'Search leagues':'ሊጎችን ፈልግ','Search leagues or countries':'ሊጎችን ወይም አገሮችን ፈልግ','Clear league search':'የሊግ ፍለጋን አጽዳ','Refresh leagues':'ሊጎችን አድስ','No leagues found':'ሊጎች አልተገኙም','Try a league name or country. Only competitions supplied by connected providers are shown.':'የሊግ ወይም የአገር ስም ይሞክሩ። ከተገናኙ አቅራቢዎች የተገኙ ውድድሮች ብቻ ይታያሉ።',
  'Exact match minute unavailable from the provider':'ትክክለኛው የጨዋታ ደቂቃ ከአቅራቢው አልተገኘም።','Match clock from DataSportsAPI':'የጨዋታ ሰዓት ከ DataSportsAPI','Provider-reported match time':'ከመረጃ አቅራቢው የተገኘ የጨዋታ ሰዓት',
  'Player ratings temporarily unavailable.':'የተጫዋቾች ደረጃ ነጥብ ለጊዜው አልተገኘም።','Enhanced match information temporarily unavailable.':'ዝርዝር የጨዋታ መረጃ ለጊዜው አልተገኘም።',
  'Retry match data':'የጨዋታ መረጃ ድገም','No matching Sportmonks fixture. Check your league and season subscription.':'ተዛማጅ ጨዋታ ከSportmonks አልተገኘም። የሊጉን እና የውድድር ዘመኑን ሽፋን ያረጋግጡ።',
