@@ -36,3 +36,12 @@ test('absent league country in provider subscription yields explicit coverage me
  const i=createIntegrations({sportmonksKey:'mock',fetcher:async url=>Response.json(url.includes('/leagues?')?{data:[{id:271,name:'Superliga',country:{name:'Denmark'}}]}:{data:[]})});
  await assert.rejects(i.details(m),/Detailed data for Serie A \(Italy\) is not listed/);
 });
+
+test('Sportmonks recent form requests actual team results; excludes future, duplicate and unscored fixtures',async()=>{
+ const make=(id,day,state='FT',score=2)=>({id,league_id:271,starting_at_timestamp:Date.parse('2026-11-'+day+'T12:00:00Z')/1000,state:{developer_name:state},participants:[{id:1789,name:'Odense',meta:{location:'home'}},{id:2394,name:'Nordsjaelland',meta:{location:'away'}}],scores:[{description:'CURRENT',score:{participant:'home',goals:score}},{description:'CURRENT',score:{participant:'away',goals:1}}]});
+ const old=make(1,'10'),latest=make(2,'20');
+ const i=createIntegrations({sportmonksKey:'test',fetcher:async url=>{assert.match(url,/fixtures\/between\/2026-09-01\/2026-11-30\/1789\?/);return Response.json({data:[latest,make(3,'25','INPLAY_2ND_HALF'),old,latest,make(4,'27','FT',null)],pagination:{has_more:false}})}});
+ const r=await i.secondaryForm('sm-1789','2026-09-01','2026-11-30');
+ assert.deepEqual(r.matches.map(m=>m.id),['sm-1','sm-2']);
+ assert.equal(r.matches[1].score.home,2);
+});
