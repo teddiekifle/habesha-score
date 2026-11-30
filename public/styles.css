@@ -47,3 +47,15 @@ body:not(.dark) .star.on{color:#886400}
 .kicker span[data-i]{color:inherit}html[lang=am] .mobile-nav button{overflow-wrap:anywhere}html[lang=am] .matchstatus{overflow-wrap:anywhere}html[lang=am] .top-nav button{padding-inline:10px}
 
 .analysis-focus{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0 14px}.analysis-focus button{border:1px solid var(--line);background:var(--soft);border-radius:8px;padding:9px 12px;font-size:12px;font-weight:700;min-height:36px}.analysis-focus button.active{border-color:var(--green);color:var(--green);box-shadow:inset 0 -2px var(--green)}.analysis-highlights{display:grid;gap:9px;margin:12px 0 18px}.analysis-card{border:1px solid var(--line);border-left:3px solid var(--green);background:var(--soft);border-radius:9px;padding:12px 14px}.analysis-card h5{margin:0 0 5px;font-size:14px;color:var(--green)}.analysis-card p{margin:0;line-height:1.65}
+
+/* Original Habesha Score live chance signal: Ethiopian gold, with a quieter attack state. */
+.chance-team{position:relative;border-radius:8px;transition:background-color .2s,box-shadow .2s}
+.chance-badge{display:inline-block;color:#382807;background:#f2d16d;border:1px solid #a57916;border-radius:20px;padding:3px 6px;font-weight:800;font-size:10px;line-height:1.2;max-width:100%;white-space:normal;text-align:center}
+.chance-team.chance-big{background:#e6b94829;box-shadow:inset 0 0 0 2px #d8ad3a,0 0 14px #e5b94e8c;animation:habesha-chance 1.25s ease-in-out 3}
+.chance-team.chance-danger{background:#d9ac3d15;box-shadow:inset 0 0 0 1px #be8e29}
+.chance-team.chance-danger .chance-badge{background:#efe7c7;color:#634a0d}
+.teamline.chance-team.chance-big,.teamline.chance-team.chance-danger{flex-wrap:wrap}.teamline.chance-team .chance-badge{flex:0 0 auto;margin-left:32px}.teamline.chance-team.chance-big .name,.teamline.chance-team.chance-danger .name{flex:1 1 0}.teamline.chance-team.chance-big .chance-badge,.teamline.chance-team.chance-danger .chance-badge{margin-right:auto}
+.teamline.chance-team .name{min-width:0}.teamline.chance-team.chance-big,.teamline.chance-team.chance-danger{padding:4px 5px}
+.spotlight-team.chance-team,.scorehead .club.chance-team{padding:7px 3px}
+@keyframes habesha-chance{0%,100%{box-shadow:inset 0 0 0 2px #d8ad3a,0 0 5px #e5b94e45}50%{box-shadow:inset 0 0 0 2px #f2ce67,0 0 18px #e5b94eb5}}
+@media(prefers-reduced-motion:reduce){.chance-team.chance-big{animation:none!important;transition:none!important}}

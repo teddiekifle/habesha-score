@@ -1,3 +1,4 @@
+import {chanceCounters,observeChance,CHANCE_POLL} from './public/chance-signal.js';
 import {createHash} from 'node:crypto';
 import {analyzeMatch,validAnalysisFocus} from './match-insights.mjs';
 import {translate} from './public/i18n.js';
@@ -98,6 +99,25 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,sportsMode=
   const smFetch=async(path,ttl,maxPages=30)=>{const out=[];for(let page=1;page<=maxPages;page++){const d=await sm(path+(path.includes('?')?'&':'?')+'page='+page+'&per_page=50',ttl);out.push(...(Array.isArray(d.data)?d.data:[]));if(!d.pagination?.has_more)return {items:out,partial:false}}return {items:out,partial:true}};
   async function combineProviders(jobs,key){if(!jobs.length)return {[key]:[],partial:false};const results=await Promise.allSettled(jobs);const good=results.filter(r=>r.status==='fulfilled');if(!good.length)throw results[0].reason;return {[key]:good.flatMap(r=>r.value[key]),partial:good.length!==results.length||good.some(r=>r.value.partial)}}
   async function secondaryLeagues(){const jobs=[];if(sportmonksKey)jobs.push(smFetch('leagues?include=country;currentSeason',3600000).then(r=>({competitions:r.items.map(smLeague),partial:r.partial})));if(activeKey)jobs.push(sports('leagues?current=true',3600000).then(r=>({competitions:(r.response||[]).map(afLeague),partial:false})));return combineProviders(jobs,'competitions')}
+  const chanceStates=new Map();let lastChancePayload=null,lastChanceRows=[];
+  async function liveChances(){
+    if(!sportmonksKey)return {available:false,rows:[],checkedAt:new Date().toISOString()};
+    // Shared in-play feed, one cached request per interval for all viewers.
+    const data=await sm('livescores/inplay?include=participants;state;scores;statistics.type&per_page=50',CHANCE_POLL);
+    if(data!==lastChancePayload){
+      const now=Date.now(),rows=[],seen=new Set();
+      for(const f of Array.isArray(data.data)?data.data:data.data?.id?[data.data]:[]){
+        const m=smMatch(f);if(!m)continue;seen.add(m.id);
+        const match={id:m.id,home:m.home,away:m.away,utcDate:m.utcDate,status:m.status,score:m.score,counts:chanceCounters(f)};
+        const state=observeChance(chanceStates.get(m.id),match,now);chanceStates.set(m.id,state);
+        rows.push({...match,signals:state.signals});
+      }
+      for(const id of chanceStates.keys())if(!seen.has(id))chanceStates.delete(id);
+      lastChancePayload=data;lastChanceRows=rows;
+    }
+    const now=Date.now();
+    return {available:true,rows:lastChanceRows.map(r=>({...r,signals:r.signals.filter(s=>s.expiresAt>now)})),checkedAt:new Date().toISOString()};
+  }
   async function secondaryMatches(date){const jobs=[];if(sportmonksKey)jobs.push(smFetch('fixtures/date/'+date+'?include=participants;league.country;state;scores;periods',60000,8).then(r=>({matches:r.items.map(smMatch).filter(Boolean),partial:r.partial})));if(activeKey)jobs.push(sports('fixtures?date='+date,300000).then(r=>({matches:(r.response||[]).map(afMatch),partial:false})));return combineProviders(jobs,'matches')}
   async function secondaryDetail(id){if(id.startsWith('sm-')&&sportmonksKey){const r=await sm('fixtures/'+id.slice(3)+'?include=participants;league.country;state;scores;statistics.type;lineups.player;lineups.position;formations;events.type;periods;venue',60000);if(!r.data)throw err('Fixture not available',404);return smMatch(r.data)}if(id.startsWith('af-')&&activeKey){const r=await sports('fixtures?id='+id.slice(3),300000);if(!r.response?.length)throw err('Fixture not available',404);return afMatch(r.response[0])}throw err('This provider is not configured.')}
   async function secondaryCompetition(id,kind){const dir=await secondaryLeagues(),c=dir.competitions.find(x=>x.id===id);if(!c)throw err('League not available in provider subscription.',404);if(!c.seasonId)throw err('Current season unavailable.',404);if(kind==='matches'){if(id.startsWith('sm-')){const d=await smFetch('fixtures/seasons/'+c.seasonId+'?include=participants;league.country;state;scores',300000,10);return {matches:d.items.map(smMatch).filter(Boolean),partial:d.partial}}const d=await sports('fixtures?league='+id.slice(3)+'&season='+c.seasonId,300000);return {matches:(d.response||[]).map(afMatch)}}if(kind==='standings'&&id.startsWith('af-')){const d=await sports('standings?league='+id.slice(3)+'&season='+c.seasonId,60000);return {standings:(d.response?.[0]?.league?.standings||[]).map(rows=>({type:'TOTAL',group:rows[0]?.group,table:rows.map(x=>({position:x.rank,team:afTeam(x.team),points:x.points,playedGames:x.all?.played,won:x.all?.win,draw:x.all?.draw,lost:x.all?.lose,goalDifference:x.goalsDiff,form:x.form?.split('').join(',')}))}))}}
@@ -145,5 +165,5 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,sportsMode=
     }
   }
   function invalidateCompetition(id){if(id.startsWith('sm-')){for(const k of cache.keys())if(k.startsWith('Sportmonks|standings/seasons/')||k.startsWith('Sportmonks|fixtures/seasons/'))cache.delete(k)}else if(id.startsWith('af-')){for(const k of cache.keys())if(k.startsWith('API-Football|standings?league='+id.slice(3)+'&')||k.startsWith('API-Football|fixtures?league='+id.slice(3)+'&'))cache.delete(k)}}
-  return {configured,details,news,preview,secondaryLeagues,secondaryMatches,secondaryDetail,secondaryCompetition,secondaryTeam,invalidateCompetition};
+  return {configured,details,news,preview,liveChances,secondaryLeagues,secondaryMatches,secondaryDetail,secondaryCompetition,secondaryTeam,invalidateCompetition};
 }

@@ -30,7 +30,8 @@ async function setup(viewport){
  page.setDefaultTimeout(5000);
  const errors=[];page.on('pageerror',err=>errors.push(err.message));
  await page.route('**/api/**',async route=>{const u=new URL(route.request().url()),p=u.pathname;let body;
-  if(p==='/api/matches'){if(failFeed){await route.fulfill({status:502,json:{error:'Example provider temporarily unavailable'}});return}body={matches,updatedAt:dt(0)}}
+  if(p==='/api/live-chances'){const now=Date.now();body={available:true,rows:[{...live,signals:[{side:'home',type:'bigChance',observedAt:now,expiresAt:now+20000}]}]}}
+  else if(p==='/api/matches'){if(failFeed){await route.fulfill({status:502,json:{error:'Example provider temporarily unavailable'}});return}body={matches,updatedAt:dt(0)}}
   else if(p==='/api/competitions')body={competitions:[league,{id:'sm-98',name:'Example Ethiopian League',area:{name:'Ethiopia'}}]};
   else if(p.endsWith('/rich'))body=rich;
   else if(p.endsWith('/preview'))body={text:'## Match overview\nSynthetic report based on test facts.',source:'Test analysis'};
@@ -56,6 +57,7 @@ try{
  const {context,page:p,errors}=await setup({width:1440,height:900});
  await p.goto(origin);await visible(p,'.kickoff-group');
  await check('Smoke: homepage, directory and all four fixtures',async()=>{assert.equal(await p.locator('.kickoff-group .matchrow').count(),4);assert.match(await p.title(),/Habesha Score/)});
+ await check('Provider-reported big chance highlights attacking team only',async()=>{const target=p.locator('.matchrow [data-chance-match="102"][data-chance-side="home"].chance-big');await target.waitFor({state:'visible'});assert.match(await target.innerText(),/Big chance/);assert.equal(await p.locator('.matchrow [data-chance-match="102"][data-chance-side="away"].chance-big').count(),0)});
  await check('Search and clear',async()=>{await p.locator('#search').fill('nonexistent');await resultText(p,'No confirmed matches in this filter');await p.locator('#clear-search').click();assert.equal(await p.locator('.kickoff-group .matchrow').count(),4)});
  await check('Live, finished, upcoming, awaiting filters',async()=>{for(const value of ['live','finished','upcoming','pending']){await p.locator('[data-filter="'+value+'"]').click();assert.equal(await p.locator('.matchrow').count(),1)}await p.locator('[data-filter="all"]').click()});
  await check('Date selection and refresh',async()=>{const old=await p.locator('#date').inputValue();await p.locator('#next').click();await visible(p,'.kickoff-group');assert.notEqual(await p.locator('#date').inputValue(),old);await p.locator('#prev').click();await visible(p,'.kickoff-group');assert.equal(await p.locator('#date').inputValue(),old);await p.locator('#refresh').click();await visible(p,'.kickoff-group')});

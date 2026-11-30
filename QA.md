@@ -74,3 +74,7 @@ The 429 responses are intentional protection of the shared provider quota; 250 r
 - Field CWV targets (LCP ≤2.5s, INP ≤200ms, CLS ≤0.1) require actual browser performance measurements and representative real-user data. No field dataset available. Production heavy load was intentionally not performed against Render/shared providers. Full accessibility certification needs manual assistive-technology, keyboard, zoom and real-device testing; full usability validation needs real participants.
 
 References: https://top10.owasp.org/2025/en/ · https://www.w3.org/TR/WCAG22/ · https://web.dev/articles/vitals
+
+### Live chance indicator — provider-driven (30 November 2026)
+
+The original Habesha gold glow is based on a newly observed increase in explicitly reported Sportmonks big-chance-created or dangerous-attack counters. These are reported event indicators, not predictions of goals. Missing initial data is not treated as zero, the fixture and score must reconcile, and the indicator expires after 20 seconds. One shared in-play feed is polled at most once per 30 seconds while a live fixture is viewed, subject to existing provider request and subscription limits. Seven deterministic unit/integration tests passed; visual browser checks are included in the CI suite.
