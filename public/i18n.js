@@ -1,5 +1,10 @@
 // Interface copy is localized without altering provider identifiers, scores, names or route keys.
 const am = Object.freeze({
+ 'Loading player ratings…':'የተጫዋቾች ደረጃ ነጥቦች በመጫን ላይ…',
+ 'Current ratings':'የአሁን ደረጃ ነጥቦች','First half':'የመጀመሪያ አጋማሽ','Full time':'ሙሉ ሰዓት','No actual halftime rating snapshot was recorded.':'ትክክለኛ የዕረፍት ደረጃ ነጥቦች አልተመዘገቡም።','Full-time ratings have not been supplied.':'የመጨረሻ ደረጃ ነጥቦች አልቀረቡም።','First-half live ratings (provisional).':'የመጀመሪያ አጋማሽ ቀጥታ ደረጃ ነጥቦች (ጊዜያዊ)።','Actual halftime ratings.':'ትክክለኛ የዕረፍት ደረጃ ነጥቦች።','Latest provider-reported ratings.':'የቅርብ ጊዜ ከአቅራቢው የተገኙ ደረጃ ነጥቦች።',
+
+ 'Ratings':'ደረጃ ነጥቦች','Player ratings':'የተጫዋቾች ደረጃ ነጥቦች','Rating':'ደረጃ ነጥብ','Highest rated':'ከፍተኛ ደረጃ ነጥብ','Final provider-reported ratings.':'ከአቅራቢው የተገኙ የመጨረሻ ደረጃ ነጥቦች።','Live ratings may change until full time.':'የቀጥታ ደረጃ ነጥቦች እስከ ጨዋታ መጨረሻ ሊለወጡ ይችላሉ።','Player ratings become available after kickoff.':'የተጫዋቾች ደረጃ ነጥቦች ጨዋታው ከጀመረ በኋላ ይቀርባሉ።','Player ratings are not supplied for this match.':'ለዚህ ጨዋታ የተጫዋቾች ደረጃ ነጥቦች አልቀረቡም።','Open Matches to view live scores.':'ቀጥታ ውጤቶችን ለማየት ጨዋታዎችን ይክፈቱ።','Ball Possession %':'ኳስ ቁጥጥር %','Yellowcards':'ቢጫ ካርዶች','Successful Dribbles Percentage':'የተሳካ ድሪብል መቶኛ',
+
  'Big chance':'ትልቅ የጎል ዕድል','Dangerous attack':'አደገኛ ጥቃት',
  'Analyst observations':'የተንታኙ ምልከታዎች','Match story':'የጨዋታው ሂደት','Tactical battle':'የጨዋታ ስልት','Form comparison':'የቅርብ ውጤቶች ንጽጽር','Key moments':'ወሳኝ ክስተቶች','Choose an analysis focus':'የትንታኔ ትኩረት ይምረጡ','Understand how the match unfolded, with evidence-based comparisons and analytical interpretation.':'የጨዋታውን ሂደት በመረጃ ላይ በተመሰረቱ ንጽጽሮችና ትንታኔ ይረዱ።','Regenerate this analysis':'ይህን ትንታኔ እንደገና አዘጋጅ',
 
@@ -39,6 +44,8 @@ export function translate(lang,value){
  if(Object.hasOwn(am,value))return am[value];
  const tr=v=>translate(lang,v);
  const rules=[
+ [/^Rating snapshot: (.+) EAT$/,m=>'የደረጃ ነጥብ መዝገብ፦ '+m[1]+' የኢትዮጵያ ሰዓት'],
+ [/^Ratings supplied by (.+)$/,m=>'ደረጃ ነጥቦች ከ '+m[1]],
  [/^(\d+) matches?$/,m=>m[1]+' ጨዋታዎች'],
  [/^Browse (\d+) competitions$/,m=>m[1]+' ውድድሮችን ይመልከቱ'],
  [/^Last (\d+) completed matches · newest first$/,m=>'የመጨረሻዎቹ '+m[1]+' የተጠናቀቁ ጨዋታዎች · አዲሱ በፊት'],

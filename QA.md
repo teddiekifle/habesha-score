@@ -78,3 +78,9 @@ References: https://top10.owasp.org/2025/en/ · https://www.w3.org/TR/WCAG22/ ·
 ### Live chance indicator — provider-driven (30 November 2026)
 
 The original Habesha gold glow is based on a newly observed increase in explicitly reported Sportmonks big-chance-created or dangerous-attack counters. These are reported event indicators, not predictions of goals. Missing initial data is not treated as zero, the fixture and score must reconcile, and the indicator expires after 20 seconds. One shared in-play feed is polled at most once per 30 seconds while a live fixture is viewed, subject to existing provider request and subscription limits. Seven deterministic unit/integration tests passed; visual browser checks are included in the CI suite.
+
+### Standings regression and match player ratings
+- Corrected the table renderer's accidental translation-function shadowing. Added real-renderer unit coverage for English and Amharic standings, squad and scorer tables.
+- Live Chrome smoke: verified 20-team Premier League table in both languages, 20 top scorers, 25 Arsenal squad players, player profile, 18 club fixtures, embedded match standings, six match statistics, and 22 lineup players.
+- Fixed scoreboard-only loading messages on direct competition/club routes.
+- Ratings come from the provider's actual match rating fields. Live first-half ratings are provisional; a halftime snapshot is retained only when the provider confirms halftime. Full-time ratings are separately retained when the provider confirms the final phase. Snapshots are held in process and on the browser that obtained them; older first-half ratings that were never recorded, or provider-restricted ratings, cannot be reconstructed.

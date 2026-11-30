@@ -1,3 +1,4 @@
+import {sportmonksRatings,apiFootballRatings,ratingPhase,retainRatingSnapshot} from './ratings.mjs';
 import {chanceCounters,observeChance,CHANCE_POLL} from './public/chance-signal.js';
 import {createHash} from 'node:crypto';
 import {analyzeMatch,validAnalysisFocus} from './match-insights.mjs';
@@ -17,7 +18,7 @@ export function mapRich(f){
   const stats=id=>Object.fromEntries((f.statistics?.find(x=>x.team?.id===id)?.statistics||[]).filter(x=>x.value!=null).map(x=>[x.type,x.value]));
   const lineup=id=>f.lineups?.find(x=>x.team?.id===id);
   const players=id=>(lineup(id)?.startXI||[]).map(({player:p})=>({name:p.name,shirtNumber:p.number,position:p.pos,grid:p.grid,photo:p.id?'https://media.api-sports.io/football/players/'+p.id+'.png':null,providerPlayerId:p.id}));
-  return {source:'API-Football',fixtureId:f.fixture?.id,venue:f.fixture?.venue?.name??null,providerMinute:Number.isFinite(f.fixture?.status?.elapsed)?f.fixture.status.elapsed:null,providerExtra:f.fixture?.status?.extra??null,providerPhase:f.fixture?.status?.short??null,statistics:{home:stats(home),away:stats(away)},lineups:{home:players(home),away:players(away)},formations:{home:lineup(home)?.formation,away:lineup(away)?.formation},events:(f.events||[]).map(x=>({minute:x.time?.elapsed,extra:x.time?.extra,team:x.team?.name,player:x.player?.name,type:x.type,detail:x.detail,assist:x.assist?.name})),substitutes:{home:(lineup(home)?.substitutes||[]).map(x=>x.player),away:(lineup(away)?.substitutes||[]).map(x=>x.player)}};
+  return {source:'API-Football',ratings:apiFootballRatings(f),fixtureId:f.fixture?.id,venue:f.fixture?.venue?.name??null,providerMinute:Number.isFinite(f.fixture?.status?.elapsed)?f.fixture.status.elapsed:null,providerExtra:f.fixture?.status?.extra??null,providerPhase:f.fixture?.status?.short??null,statistics:{home:stats(home),away:stats(away)},lineups:{home:players(home),away:players(away)},formations:{home:lineup(home)?.formation,away:lineup(away)?.formation},events:(f.events||[]).map(x=>({minute:x.time?.elapsed,extra:x.time?.extra,team:x.team?.name,player:x.player?.name,type:x.type,detail:x.detail,assist:x.assist?.name})),substitutes:{home:(lineup(home)?.substitutes||[]).map(x=>x.player),away:(lineup(away)?.substitutes||[]).map(x=>x.player)}};
 }
 export function sportmonksCandidate(f){
   const home=f.participants?.find(t=>t.meta?.location==='home'),away=f.participants?.find(t=>t.meta?.location==='away');
@@ -89,13 +90,13 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,sportsMode=
   const cache=new Map(),pending=new Map(),usage=new Map(),deniedUntil=new Map(),minuteLimits=new Map();
   const useRapid=!!rapidKey||sportsMode==='rapidapi';const activeKey=useRapid?(rapidKey||sportsKey):sportsKey;const configured={sports:!!(sportmonksKey||activeKey),sportsMode:sportmonksKey&&activeKey?'multi':sportmonksKey?'sportmonks':useRapid?'rapidapi':'direct',sportmonks:!!sportmonksKey,apiFootball:!!activeKey,news:!!serperKey,ai:!!routerKey};
   function reserve(provider,max){const day=new Date().toISOString().slice(0,10);for(const key of usage.keys())if(!key.endsWith('|'+day))usage.delete(key);const k=provider+'|'+day;const n=usage.get(k)||0;if(n>=max)throw err('Daily '+provider+' request budget reached. Try again tomorrow.',429);usage.set(k,n+1)}
-  async function request(provider,key,ttl,max,url,options){
+  async function request(provider,key,ttl,max,url,options,optional=false){
     const k=provider+'|'+key,hit=cache.get(k);if(hit&&Date.now()-hit.at<ttl)return hit.value;if(pending.has(k))return pending.get(k);
-    const job=(async()=>{if((deniedUntil.get(provider)||0)>Date.now())throw err(provider+' access temporarily unavailable; check token or subscription.',502);if(!minuteLimits.has(provider))minuteLimits.set(provider,createWindowLimit(provider==='API-Football'?10:provider==='OpenRouter'?10:provider==='Serper'?8:20));if(pending.size>=12||!minuteLimits.get(provider)())throw err(provider+' temporarily busy. Please retry.',429);reserve(provider,max);const r=await fetcher(url,{...options,redirect:'error',signal:AbortSignal.timeout(provider==='OpenRouter'?55000:20000)});if(r.status===401||r.status===403)deniedUntil.set(provider,Date.now()+300000);if(!r.ok)throw err(provider+(r.status===401||r.status===403?' rejected access ('+r.status+'). Check provider key, subscription and season access.':' service unavailable ('+r.status+').'),r.status===429?429:502);const d=await boundedJson(r,provider==='OpenRouter'?1024*1024:8*1024*1024);if(d.errors&&(Array.isArray(d.errors)?d.errors.length:Object.keys(d.errors).length))throw err(provider+' returned a coverage, account or quota restriction.',502);if(provider==='OpenRouter'&&!answerText(d))throw err('AI model returned no visible text.',502);if(cache.size>=500)cache.delete(cache.keys().next().value);cache.set(k,{at:Date.now(),value:d});return d})();
+    const job=(async()=>{if((deniedUntil.get(provider)||0)>Date.now())throw err(provider+' access temporarily unavailable; check token or subscription.',502);if(!minuteLimits.has(provider))minuteLimits.set(provider,createWindowLimit(provider==='API-Football'?10:provider==='OpenRouter'?10:provider==='Serper'?8:20));if(pending.size>=12||!minuteLimits.get(provider)())throw err(provider+' temporarily busy. Please retry.',429);reserve(provider,max);const r=await fetcher(url,{...options,redirect:'error',signal:AbortSignal.timeout(provider==='OpenRouter'?55000:20000)});if(!optional&&(r.status===401||r.status===403))deniedUntil.set(provider,Date.now()+300000);if(!r.ok)throw err(provider+(r.status===401||r.status===403?' rejected access ('+r.status+'). Check provider key, subscription and season access.':' service unavailable ('+r.status+').'),r.status===429?429:502);const d=await boundedJson(r,provider==='OpenRouter'?1024*1024:8*1024*1024);if(d.errors&&(Array.isArray(d.errors)?d.errors.length:Object.keys(d.errors).length))throw err(provider+' returned a coverage, account or quota restriction.',502);if(provider==='OpenRouter'&&!answerText(d))throw err('AI model returned no visible text.',502);if(cache.size>=500)cache.delete(cache.keys().next().value);cache.set(k,{at:Date.now(),value:d});return d})();
     pending.set(k,job);try{return await job}finally{pending.delete(k)}
   }
   const sports=(path,ttl)=>{if(!activeKey)throw err('Configure API_FOOTBALL_KEY (direct) or RAPIDAPI_FOOTBALL_KEY (RapidAPI) on Render.');const base=useRapid?'https://api-football-v1.p.rapidapi.com/v3/':'https://v3.football.api-sports.io/';const headers=useRapid?{'x-rapidapi-key':activeKey,'x-rapidapi-host':'api-football-v1.p.rapidapi.com'}:{'x-apisports-key':activeKey};return request('API-Football',path,ttl,80,base+path,{headers})};
-  const sm=(path,ttl)=>request('Sportmonks',path,ttl,200,'https://api.sportmonks.com/v3/football/'+path,{headers:{Authorization:sportmonksKey,Accept:'application/json'}});
+  const sm=(path,ttl,optional=false)=>request('Sportmonks',path,ttl,200,'https://api.sportmonks.com/v3/football/'+path,{headers:{Authorization:sportmonksKey,Accept:'application/json'}},optional);
   const smFetch=async(path,ttl,maxPages=30)=>{const out=[];for(let page=1;page<=maxPages;page++){const d=await sm(path+(path.includes('?')?'&':'?')+'page='+page+'&per_page=50',ttl);out.push(...(Array.isArray(d.data)?d.data:[]));if(!d.pagination?.has_more)return {items:out,partial:false}}return {items:out,partial:true}};
   async function combineProviders(jobs,key){if(!jobs.length)return {[key]:[],partial:false};const results=await Promise.allSettled(jobs);const good=results.filter(r=>r.status==='fulfilled');if(!good.length)throw results[0].reason;return {[key]:good.flatMap(r=>r.value[key]),partial:good.length!==results.length||good.some(r=>r.value.partial)}}
   async function secondaryLeagues(){const jobs=[];if(sportmonksKey)jobs.push(smFetch('leagues?include=country;currentSeason',3600000).then(r=>({competitions:r.items.map(smLeague),partial:r.partial})));if(activeKey)jobs.push(sports('leagues?current=true',3600000).then(r=>({competitions:(r.response||[]).map(afLeague),partial:false})));return combineProviders(jobs,'competitions')}
@@ -136,6 +137,24 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,sportsMode=
     if(!d.response?.length)throw err('Detailed match data not available.',404);
     return mapRich(d.response[0]);
   }
+  const ratingSnapshots=new Map();
+  async function playerRatings(m){
+    if(!m.live&&!['FINISHED','AWARDED'].includes(m.status))return {ratings:[],source:null,phase:'unknown',firstHalf:null,fullTime:null};
+    const rich=m.source&&m.fixtureId?m:await details(m);
+    let ratings=[],phase='unknown';
+    if(rich.source==='API-Football'){ratings=rich.ratings||[];phase=ratingPhase(rich.providerPhase)}
+    else if(rich.source==='Sportmonks'&&Number.isSafeInteger(Number(rich.fixtureId))){
+      // Isolate optional coverage from the regular score/lineup feed.
+      const result=await sm('fixtures/'+Number(rich.fixtureId)+'?include=participants;state;lineups.player;lineups.details',m.live?60000:1800000,true);
+      ratings=sportmonksRatings(result.data);
+      phase=ratingPhase(result.data?.state?.developer_name||result.data?.state?.short_name);
+    }else return {ratings:[],source:null,phase:'unknown',firstHalf:null,fullTime:null};
+    const key=rich.source+'|'+rich.fixtureId;
+    const result=retainRatingSnapshot(ratingSnapshots.get(key),ratings,phase);
+    ratingSnapshots.set(key,{firstHalf:result.firstHalf,fullTime:result.fullTime});
+    if(ratingSnapshots.size>1000)ratingSnapshots.delete(ratingSnapshots.keys().next().value);
+    return {...result,source:rich.source};
+  }
   async function news(query='football news'){
     if(!serperKey)throw err('Add SERPER_API_KEY on Render to enable news.');
     const d=await request('Serper',query,1800000,20,'https://google.serper.dev/news',{method:'POST',headers:{'X-API-KEY':serperKey,'Content-Type':'application/json'},body:JSON.stringify({q:query,num:12,hl:'en'})});
@@ -165,5 +184,5 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,sportsMode=
     }
   }
   function invalidateCompetition(id){if(id.startsWith('sm-')){for(const k of cache.keys())if(k.startsWith('Sportmonks|standings/seasons/')||k.startsWith('Sportmonks|fixtures/seasons/'))cache.delete(k)}else if(id.startsWith('af-')){for(const k of cache.keys())if(k.startsWith('API-Football|standings?league='+id.slice(3)+'&')||k.startsWith('API-Football|fixtures?league='+id.slice(3)+'&'))cache.delete(k)}}
-  return {configured,details,news,preview,liveChances,secondaryLeagues,secondaryMatches,secondaryDetail,secondaryCompetition,secondaryTeam,invalidateCompetition};
+  return {configured,details,playerRatings,news,preview,liveChances,secondaryLeagues,secondaryMatches,secondaryDetail,secondaryCompetition,secondaryTeam,invalidateCompetition};
 }
