@@ -35,3 +35,14 @@ test('AI outage still returns meaningful analyst observations',async()=>{
  const r=await i.preview({id:888,home:{name:facts.home},away:{name:facts.away},score:facts.score,status:facts.status,halfTime:facts.halfTime},'en',{statistics:facts.statistics},{focus:'tactics'});
  assert.equal(r.fallback,true);assert.ok(r.insights.some(x=>x.text.includes('higher xG')));
 });
+
+test('complete goal sequence is only reconstructed when all goal counts match final score',()=>{
+ const sample={...facts,goals:[{minute:10,team:'Club A',player:'A Player'},{minute:50,team:'Club B',player:'B Player'},{minute:80,team:'Club B',player:'C Player'}]};
+ const insight=analyzeMatch(sample).find(x=>x.title==='Complete recorded score progression');assert.match(insight.text,/10′ A Player \(1–0\).*50′ B Player \(1–1\).*80′ C Player \(1–2\)/);
+ assert.equal(analyzeMatch(facts).some(x=>x.title==='Complete recorded score progression'),false);
+});
+test('unsupported territorial claims trigger evidence-based fallback',async()=>{
+ const i=createIntegrations({routerKey:'test',fetcher:async()=>Response.json({choices:[{message:{content:'Club A dictated the tempo and occupied the final third.'}}]})});
+ const r=await i.preview({id:99,home:{name:facts.home},away:{name:facts.away},status:'FINISHED',score:facts.score},'en',{statistics:facts.statistics});
+ assert.equal(r.fallback,true);assert.ok(r.insights.length);
+});

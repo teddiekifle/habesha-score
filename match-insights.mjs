@@ -27,6 +27,7 @@ export function analyzeMatch(f,lang='en',focus='story'){
  }else if(stat.onTarget){
   const p=stat.onTarget;add('tactics',['Shots on target','ወደ ጎል ያመሩ ሙከራዎች'],H+' recorded '+p[0]+' on-target attempts versus '+p[1]+' for '+A+'. Total shots and chance quality are not established.',H+' '+p[0]+'፣ '+A+' '+p[1]+' ወደ ጎል ያመሩ ሙከራዎችን አድርገዋል። የዕድሎቹ ጥራት አልተረጋገጠም።');
  }
+ if(stat.corners){const c=stat.corners,leader=c[0]===c[1]?null:c[0]>c[1]?0:1;if(leader!==null)add('tactics',['Set-piece opportunities','የማዕዘን ምት ዕድሎች'],names[leader]+' won more corners ('+c[leader]+'–'+c[1-leader]+'), giving them more corner restarts. Corners alone do not show whether those restarts created clear chances or whether the team dominated territory.',names[leader]+' ብዙ የማዕዘን ምቶችን ('+c[leader]+'–'+c[1-leader]+') አግኝቷል። ይህ ብቻ የጎል ዕድል ጥራትን ወይም የሜዳ ብልጫን አያረጋግጥም።')}
  const score=f.score,half=f.halfTime,hasScore=Number.isFinite(score?.home)&&Number.isFinite(score?.away),final=f.status==='FINISHED';
  if(stat.xg){const x=stat.xg;const lead=x[0]===x[1]?null:x[0]>x[1]?0:1;let en='Reported expected goals (xG): '+H+' '+rounded(x[0])+', '+A+' '+rounded(x[1])+'. '+(lead===null?'The model rates the teams’ aggregate chances equally.':names[lead]+' had the higher aggregate chance-quality estimate.');let local='የጎል ዕድል (xG)፦ '+H+' '+rounded(x[0])+'፣ '+A+' '+rounded(x[1])+'። '+(lead===null?'የሁለቱ ቡድኖች ዕድል ተመጣጣኝ ነበር።':names[lead]+' ከፍተኛ ግምታዊ የጎል ዕድል ነበረው።');if(final&&hasScore&&lead!==null&&((lead===0&&score.home<score.away)||(lead===1&&score.away<score.home))){en+=' The losing team had the higher xG; the scoreline and chance-quality estimate tell different stories. This does not establish why goals were missed.';local+=' የተሸነፈው ቡድን ከፍተኛ xG ነበረው። ውጤቱና የዕድል ግምቱ የተለያዩ ስዕሎችን ያሳያሉ።';}add('tactics',['Chance quality versus result','የዕድል ጥራትና ውጤት'],en,local)}
  if(final&&hasScore&&score.home!==score.away&&stat.onTarget){
@@ -43,6 +44,13 @@ export function analyzeMatch(f,lang='en',focus='story'){
  const goalRows=(f.goals||[]).length?f.goals:(f.events||[]).filter(g=>['goal','owngoal','penaltygoal'].includes(norm(g.type))&&!/disallow|cancel|miss|var/i.test(g.detail||''));
  const goals=goalRows.filter(g=>Number.isFinite(g.minute)&&g.team&&g.player).sort((a,b)=>a.minute-b.minute);
  if(goals.length){const first=goals[0],last=goals.at(-1);add('moments',['Recorded scoring moments','የተመዘገቡ ጎሎች'], 'The available goal record starts with '+first.player+' ('+first.team+', '+first.minute+'′)'+(last!==first?' and ends with '+last.player+' ('+last.team+', '+last.minute+'′)':'')+'. These are recorded events, not proof that the timeline is complete.','የተገኘው የጎል መዝገብ '+first.player+' ('+first.team+'፣ '+first.minute+'′) ይጀምራል'+(last!==first?'፣ '+last.player+' ('+last.team+'፣ '+last.minute+'′) ይጨርሳል':'')+'። የክስተቶቹ መዝገብ ሙሉ መሆኑ አልተረጋገጠም።')}
+ // Reconstruct score progression only if recorded goal counts match the final score.
+ const teamKey=x=>norm(String(x).replace(/\s+(?:FC|CF|AFC|SC)$/i,''));
+ const sides=goals.map(g=>teamKey(g.team)===teamKey(H)?0:teamKey(g.team)===teamKey(A)?1:-1);
+ if(final&&hasScore&&goals.length>0&&sides.every(i=>i>=0)&&sides.filter(i=>i===0).length===score.home&&sides.filter(i=>i===1).length===score.away){
+  const running=[0,0];const sequence=goals.map((g,i)=>{running[sides[i]]++;return g.minute+'′ '+g.player+' ('+running[0]+'–'+running[1]+')'});
+  add('moments',['Complete recorded score progression','የተመዘገበው የውጤት ሂደት'],sequence.join(' → ')+'. The scoring record reconciles with the reported final result. Goal timing shows changes in game state, not the cause of those changes.',sequence.join(' → ')+'። የጎል መዝገቡ ከመጨረሻው ውጤት ጋር ይስማማል፤ የለውጡን ምክንያት አያረጋግጥም።');
+ }
  for(const t of f.recentForm||[]){
   let n=0,w=0,d=0,gf=0,ga=0,clean=0,noGoal=0;
   for(const r of t.results||[]){const home=norm(r.home)===norm(t.team),away=norm(r.away)===norm(t.team);if(!home&&!away)continue;const a=home?r.score?.home:r.score?.away,b=home?r.score?.away:r.score?.home;if(!Number.isFinite(a)||!Number.isFinite(b))continue;n++;gf+=a;ga+=b;if(a>b)w++;if(a===b)d++;if(b===0)clean++;if(a===0)noGoal++}
