@@ -10,13 +10,16 @@ export function canRefreshClock(m,now=Date.now()){
   const kickoff=Date.parse(m.utcDate);
   return ['IN_PLAY','LIVE','PAUSED','EXTRA_TIME','PENALTY_SHOOTOUT','TIMED','SCHEDULED'].includes(m.status)&&Number.isFinite(kickoff)&&now>=kickoff&&now-kickoff<4*3600000;
 }
-export function matchLiveClock(m,rows,observedAt){
-  if(!canRefreshClock(m,observedAt))return m;
+function matchDataSportsFixture(m,rows){
   const candidates=rows.filter(r=>r?.sport==='football'&&
     Math.abs(Date.parse(r.startTime)-Date.parse(m.utcDate))<=30*60000&&
     (!r.league?.country?.name||!m.area?.name||['europe','world','international'].includes(countryName(m.area.name))||countryName(r.league.country.name)===countryName(m.area.name)))
     .map(r=>({fixture:{date:r.startTime},teams:{home:r.home,away:r.away},row:r}));
-  const f=findFixture(m,candidates)?.row;
+  return findFixture(m,candidates)?.row??null;
+}
+export function matchLiveClock(m,rows,observedAt){
+  if(!canRefreshClock(m,observedAt))return m;
+  const f=matchDataSportsFixture(m,rows);
   if(!f||f.status?.type!=='inprogress')return m;
   const home=f.homeScore?.current,away=f.awayScore?.current;
   if(!validScore(home)||!validScore(away))return m;
@@ -32,18 +35,75 @@ export function matchLiveClock(m,rows,observedAt){
   if(offset+(observedAt-start)/1000>end+maxExtra)return m;
   return {...m,status:'IN_PLAY',category:'live',live:true,score:{home,away},providerPhase:second?'2H':'1H',providerMinute:null,providerSeconds:null,providerExtra:null,minute:null,clockSource:'DataSportsAPI',periodClock:{start,offset,end,maxExtra,observedAt,validUntil:observedAt+TTL+30000}};
 }
+// Only confirmed starting elevens are presented as official lineups.
+export function mapDataSportsLineups(d){
+  if(d?.confirmed!==true)return null;
+  const lineups={},formations={},substitutes={};
+  for(const side of ['home','away']){
+    const rows=Array.isArray(d[side]?.players)?d[side].players:[];
+    const map=p=>({name:p.player.name,shirtNumber:p.jerseyNumber??null,number:p.jerseyNumber??null,position:p.position??null,photo:p.player.image??null,providerPlayerId:p.player.id});
+    const valid=p=>typeof p?.player?.name==='string'&&p.player.name.trim()&&Number.isInteger(p.player.id);
+    lineups[side]=rows.filter(p=>p.substitute===false&&valid(p)).map(map);
+    if(lineups[side].length!==11||new Set(lineups[side].map(p=>p.providerPlayerId)).size!==11)return null;
+    substitutes[side]=rows.filter(p=>p.substitute===true&&valid(p)).map(map);
+    formations[side]=typeof d[side]?.formation==='string'&&/^\d(?:-\d){1,4}$/.test(d[side].formation)?d[side].formation:null;
+  }
+  return {lineups,formations,substitutes,lineupSource:'DataSportsAPI'};
+}
 export function createLiveClockFeed({key,fetcher=fetch,now=Date.now}={}){
   let cache=null,pending=null,lastAttempt=-Infinity,day='',calls=0;
+  const detailCache=new Map(),detailPending=new Map(),fixtureLinks=new Map();let minuteStart=0,minuteCount=0;
+  function reserve(t){
+    const today=new Date(t).toISOString().slice(0,10);
+    if(today!==day){day=today;calls=0;}
+    if(calls>=MAX_DAILY)return false;
+    if(t-minuteStart>=60000){minuteStart=t;minuteCount=0;}
+    if(minuteCount>=9)return false;
+    minuteCount++;calls++;return true;
+  }
+  async function detail(path,ttl,confirmedTtl=ttl){
+    if(!key)return null;
+    const t=now(),hit=detailCache.get(path);if(hit&&t-hit.at<hit.ttl)return hit.value;
+    if(detailPending.has(path))return detailPending.get(path);
+    if(!reserve(t))return null;
+    const work=(async()=>{try{
+      const r=await fetcher('https://api.datasportsapi.com/v2/'+path,{headers:{Authorization:'Bearer '+key,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(8000)});
+      if(!r.ok)return null;
+      const value=await boundedJson(r,8*1024*1024);
+      if(detailCache.size>=300)detailCache.delete(detailCache.keys().next().value);
+      detailCache.set(path,{at:now(),value,ttl:mapDataSportsLineups(value.data)?confirmedTtl:ttl});return value;
+    }catch{return null;}})();
+    detailPending.set(path,work);try{return await work}finally{detailPending.delete(path)}
+  }
+  async function lineups(m){
+    const t=now(),kickoff=Date.parse(m.utcDate);
+    if(!key||!Number.isFinite(kickoff)||kickoff-t>90*60000||t-kickoff>7*86400000||['CANCELLED','POSTPONED','SUSPENDED'].includes(m.status))return null;
+    const linkKey=[m.id,m.utcDate,m.home?.name,m.away?.name].join('|');
+    let id=fixtureLinks.get(linkKey);
+    const match=rows=>matchDataSportsFixture(m,Array.isArray(rows)?rows:[]);
+    if(!id&&cache&&t-cache.at<TTL){id=match(cache.rows)?.id;}
+    if(!id){
+      const date=new Date(kickoff).toISOString().slice(0,10);
+      const countries={italy:'IT',england:'EN',spain:'ES',germany:'DE',france:'FR',portugal:'PT',netherlands:'NL',denmark:'DK',scotland:'SC',brazil:'BR',ethiopia:'ET','saudi arabia':'SA','united states':'US',usa:'US'};
+      const country=countries[countryName(m.area?.name||m.competition?.area?.name)];
+      const path='fixtures/summary?date='+date+'&sport=football'+(country?'&country='+country:'');
+      const d=await detail(path,300000);id=match(d?.data)?.id;
+      // For international competitions, check a bounded number of additional pages.
+      if(!country&&!id){let cursor=d?.meta?.nextCursor;for(let i=0;i<2&&cursor&&!id;i++){const next=await detail(path+'&cursor='+encodeURIComponent(cursor),300000);id=match(next?.data)?.id;cursor=next?.meta?.nextCursor}}
+    }
+    if(!Number.isSafeInteger(id)||id<=0)return null;
+    if(fixtureLinks.size>=500)fixtureLinks.delete(fixtureLinks.keys().next().value);fixtureLinks.set(linkKey,id);
+    const result=await detail('fixtures/'+id+'/lineups',90000,21600000);
+    return mapDataSportsLineups(result?.data);
+  }
   async function board(){
     if(!key)return null;
     const t=now();
     if(cache&&t-cache.at<TTL)return cache;
     if(pending)return pending;
     if(t-lastAttempt<TTL)return null;
-    const today=new Date(t).toISOString().slice(0,10);
-    if(today!==day){day=today;calls=0;}
-    if(calls>=MAX_DAILY)return null;
-    lastAttempt=t;calls++;
+    if(!reserve(t))return null;
+    lastAttempt=t;
     pending=(async()=>{
       try{
         const r=await fetcher('https://api.datasportsapi.com/v2/livescores?sport=football',{headers:{Authorization:'Bearer '+key,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(8000)});
@@ -55,7 +115,7 @@ export function createLiveClockFeed({key,fetcher=fetch,now=Date.now}={}){
     })();
     return pending;
   }
-  return {configured:!!key,async enrich(matches){
+  return {configured:!!key,lineups,async enrich(matches){
     if(!key||!matches.some(m=>canRefreshClock(m,now())))return matches;
     const b=await board();
     return b?matches.map(m=>matchLiveClock(m,b.rows,b.at)):matches;
