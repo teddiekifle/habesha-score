@@ -19,3 +19,4 @@ body{font-family:Inter,Arial,system-ui,sans-serif;font-size:14px;letter-spacing:
 .ai-report{margin-top:16px;line-height:1.8;border-top:1px solid var(--line);padding-top:14px}.ai-report h4{margin:20px 0 7px;color:var(--green);font-size:15px}.ai-report p{white-space:pre-wrap;overflow-wrap:anywhere;margin:10px 0}.ai-report small{color:var(--muted)}
 
 footer{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;line-height:1.6}footer span{margin:0;flex:1 1 260px}footer a{color:var(--green);text-decoration:underline}@media(max-width:650px){footer{display:flex;padding:15px 12px 85px;font-size:10px}.shell{padding-bottom:15px}}
+.fixture-order-note{font-size:12px;color:var(--muted);margin:15px 2px 10px}.kickoff-heading{font-size:12px;font-weight:800;color:var(--muted);letter-spacing:.05em;margin:16px 3px 8px}.kickoff-group .matchgroup:last-child{margin-bottom:14px}

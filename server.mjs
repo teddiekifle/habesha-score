@@ -1,4 +1,5 @@
 import http from 'node:http';
+import {sortFixtures} from './public/fixture-order.js';
 import {applyClubFacts} from './club-facts.mjs';
 import {boundedJson,createWindowLimit,publicError} from './defensive.mjs';
 import {createIntegrations,mergeFeeds} from './integrations.mjs';
@@ -154,7 +155,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
         if(observed.size>1000)for(const key of observed.keys()){observed.delete(key);if(observed.size<=800)break}
         const primary=rows.map(m=>({...normalize(m),category:matchCategory(m,now)}));let secondary=[],coverageWarning=null;
         if(extras.configured.sports){const results=await Promise.allSettled([extras.secondaryMatches(prev),extras.secondaryMatches(date)]);for(const r of results)if(r.status==='fulfilled'){secondary.push(...r.value.matches.filter(m=>m.utcDate&&local(m.utcDate)===date).map(m=>({...m,category:matchCategory(m,now)})));if(r.value.partial)coverageWarning='Some secondary fixtures were not retrieved.'}else coverageWarning='Secondary provider unavailable or subscription restricted.'}
-        const matches=mergeFeeds(primary,[...new Map(secondary.map(m=>[m.id,m])).values()]);for(const m of matches)recordCompleted(m);
+        const matches=sortFixtures(mergeFeeds(primary,[...new Map(secondary.map(m=>[m.id,m])).values()]));for(const m of matches)recordCompleted(m);
         return json(200,{matches,pendingCount:matches.filter(m=>m.category==='pending').length,coverageWarning,updatedAt:new Date().toISOString()});
       }
       const secondaryMatch=u.pathname.match(/^\/api\/matches\/((?:sm|af)-\d+)(?:\/(rich|preview|news|head2head))?$/);
@@ -194,7 +195,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       if(team){const d=await provider('/teams/'+team[1]+(team[2]?'/matches?limit=20':''),300000);return json(200,team[2]?{matches:(d.matches??[]).map(normalize)}:applyClubFacts(d));}
       const player=u.pathname.match(/^\/api\/players\/(\d+)$/);
       if(player)return json(200,await provider('/persons/'+player[1],300000));
-      const files={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/match-clock.js':'match-clock.js','/icon.svg':'icon.svg','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js'};
+      const files={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/match-clock.js':'match-clock.js','/fixture-order.js':'fixture-order.js','/icon.svg':'icon.svg','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js'};
       const file=Object.hasOwn(files,u.pathname)?files[u.pathname]:null; if(!file)return json(404,{error:'Not found'});
       const types={html:'text/html; charset=utf-8',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webmanifest:'application/manifest+json'};
       const bytes=await readFile(new URL(file,root));
