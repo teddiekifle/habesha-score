@@ -45,3 +45,5 @@ body:not(.dark) .star.on{color:#886400}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
 
 .kicker span[data-i]{color:inherit}html[lang=am] .mobile-nav button{overflow-wrap:anywhere}html[lang=am] .matchstatus{overflow-wrap:anywhere}html[lang=am] .top-nav button{padding-inline:10px}
+
+.analysis-focus{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0 14px}.analysis-focus button{border:1px solid var(--line);background:var(--soft);border-radius:8px;padding:9px 12px;font-size:12px;font-weight:700;min-height:36px}.analysis-focus button.active{border-color:var(--green);color:var(--green);box-shadow:inset 0 -2px var(--green)}.analysis-highlights{display:grid;gap:9px;margin:12px 0 18px}.analysis-card{border:1px solid var(--line);border-left:3px solid var(--green);background:var(--soft);border-radius:9px;padding:12px 14px}.analysis-card h5{margin:0 0 5px;font-size:14px;color:var(--green)}.analysis-card p{margin:0;line-height:1.65}

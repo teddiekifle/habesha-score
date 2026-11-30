@@ -1,5 +1,7 @@
 // Interface copy is localized without altering provider identifiers, scores, names or route keys.
 const am = Object.freeze({
+ 'Analyst observations':'የተንታኙ ምልከታዎች','Match story':'የጨዋታው ሂደት','Tactical battle':'የጨዋታ ስልት','Form comparison':'የቅርብ ውጤቶች ንጽጽር','Key moments':'ወሳኝ ክስተቶች','Choose an analysis focus':'የትንታኔ ትኩረት ይምረጡ','Understand how the match unfolded, with evidence-based comparisons and analytical interpretation.':'የጨዋታውን ሂደት በመረጃ ላይ በተመሰረቱ ንጽጽሮችና ትንታኔ ይረዱ።','Regenerate this analysis':'ይህን ትንታኔ እንደገና አዘጋጅ',
+
  'Matches':'ጨዋታዎች','Live':'በቀጥታ','News':'ዜና','Competitions':'ውድድሮች','Following':'የምከታተላቸው','Leagues':'ሊጎች',
  'POPULAR LEAGUES':'ተወዳጅ ሊጎች','COUNTRIES & REGIONS':'ሀገራት እና ክልሎች','All':'ሁሉም','Finished':'የተጠናቀቁ','Upcoming':'ቀጣይ','Awaiting':'በመጠባበቅ ላይ',
  'Skip to main content':'ወደ ዋናው ይዘት ይሂዱ','Main navigation':'ዋና ምናሌ','Mobile navigation':'የሞባይል ምናሌ','Switch language':'ቋንቋ ቀይር','Toggle theme':'ገጽታ ቀይር','Toggle color theme':'የቀለም ገጽታ ቀይር','Install':'ጫን',
