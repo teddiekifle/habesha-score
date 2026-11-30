@@ -65,3 +65,7 @@ Run `npm test` for deterministic functional, regression, defensive security and 
 ### Optional live clock provider
 
 Create a free account at https://datasportsapi.com/signup/ and add `DATASPORTS_API_KEY` to the Render service Environment Variables. This optional integration uses the documented football live board and the actual reported period start, never the scheduled kickoff. It shares one request across viewers every two minutes on demand, capped at 100 calls per UTC day (roughly 200 minutes of continuous coverage). When the quota is exhausted, the fixture is not unambiguously matched, or clock data is missing, the original provider is used. A real key and covered live fixture are needed to verify production coverage. The key is server-only.
+
+### Highlightly football data
+
+Set `HIGHLIGHTLY_API_KEY` in the Render service environment. The default is the direct Football API. Set `HIGHLIGHTLY_PROVIDER=all-sports` for a direct All Sports subscription, or `rapidapi` for a RapidAPI Football subscription. The adapter discovers leagues (including targeted Ethiopia, Saudi Arabia and USA queries), normalizes scores, enriches matched fixtures with lineups, statistics and events, and exposes available player ratings and profiles. Requests are shared, cached, and capped at 100 per UTC day; data coverage depends on the key and fixture. No API key is sent to browser clients.
