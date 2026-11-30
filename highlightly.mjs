@@ -1,7 +1,7 @@
 // Highlightly adapter: provider-scoped IDs, strict fixture identity, quota-aware shared requests.
 const int=n=>Number.isSafeInteger(n)&&n>0;
 const list=x=>Array.isArray(x)?x:Array.isArray(x?.data)?x.data:[];
-const one=x=>Array.isArray(x)?x.length===1?x[0]:null:x?.data&&!Array.isArray(x.data)?x.data:x;
+const one=x=>Array.isArray(x)?x.length===1?x[0]:null:Array.isArray(x?.data)?x.data.length===1?x.data[0]:null:x?.data||x;
 const statuses={'Not started':'TIMED','To be announced':'SCHEDULED','First half':'IN_PLAY','Second half':'IN_PLAY','In progress':'IN_PLAY','Half time':'PAUSED','Break time':'PAUSED','Extra time':'EXTRA_TIME','Penalties':'PENALTY_SHOOTOUT','Finished':'FINISHED','Finished after penalties':'FINISHED','Finished after extra time':'FINISHED','Awarded':'AWARDED','Postponed':'POSTPONED','Cancelled':'CANCELLED','Suspended':'SUSPENDED','Interrupted':'SUSPENDED','Abandoned':'SUSPENDED'};
 const live=new Set(['IN_PLAY','PAUSED','EXTRA_TIME','PENALTY_SHOOTOUT']);
 const phases={'First half':'1H','Second half':'2H','In progress':'LIVE','Half time':'HT','Extra time':'ET','Penalties':'P','Finished':'FT','Finished after penalties':'FT','Finished after extra time':'FT'};
@@ -10,7 +10,7 @@ export const hlTeam=t=>int(t?.id)&&goodName(t.name)?{id:'hl-'+t.id,name:t.name,s
 export function hlLeague(l,country){
  const area=country||l?.country||{};
  const years=(l?.seasons||[]).map(x=>x.season).filter(Number.isInteger);
- const season=Number.isInteger(l?.season)?l.season:years.length?Math.max(...years):null;
+ const currentYear=new Date().getUTCFullYear(),eligible=years.filter(y=>y<=currentYear);const season=Number.isInteger(l?.season)?l.season:eligible.length?Math.max(...eligible):null;
  return int(l?.id)&&goodName(l.name)?{id:'hl-'+l.id,name:l.name,emblem:l.logo||null,area:{name:area.name||'International'},source:'Highlightly',seasonId:season}:null;
 }
 function score(s){const a=String(s??'').match(/^\s*(\d{1,2})\s*[-:–]\s*(\d{1,2})\s*$/);return a?{home:Number(a[1]),away:Number(a[2])}:{}}

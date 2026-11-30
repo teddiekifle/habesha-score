@@ -27,3 +27,31 @@ test('dedicated search handles country and common league abbreviations without i
  const match=vm.runInNewContext(source.slice(start,end)+'\nleagueSearchMatches',{translateText:x=>x});
  assert.equal(match(dsLeague(league),'ethio league'),true);assert.equal(match({name:'Saudi Professional League',area:{name:'Saudi Arabia'}},'SPL'),true);assert.equal(match({name:'Major League Soccer',area:{name:'United States'}},'MLS'),true);assert.equal(match(dsLeague(league),'nonexistent'),false);
 });
+test('failed Highlightly Ethiopian standings fall back to the same DataSportsAPI competition, without mixing team IDs',async()=>{
+ const {createServer}=await import('../server.mjs');
+ const hs={id:309697,name:'Premier League',country:{name:'Ethiopia'},seasons:[{season:new Date().getUTCFullYear()}]};
+ const dsLeague={id:42,name:'Premier League',sport:'football',country:{name:'Ethiopia'}};
+ const host=await new Promise(resolve=>{
+  const server=createServer({token:'mock',sportsKey:'',sportmonksKey:'',highlightlyKey:'hl',clockKey:'ds',fetcher:async url=>{
+   if(url.includes('football-data.org'))return Response.json({competitions:[]});
+   if(url.includes('highlightly.net')){
+     if(url.includes('/leagues?'))return Response.json({data:[hs],pagination:{totalCount:1}});
+     if(url.includes('/standings?'))return new Response('upstream failure',{status:502});
+     if(url.includes('/matches?'))return Response.json({data:[]});
+   }
+   if(url.includes('datasportsapi.com')){
+     if(url.includes('/leagues?'))return Response.json({data:url.includes('country=ET')?[dsLeague]:[]});
+     if(url.includes('/42/seasons'))return Response.json({data:[{id:99}]});
+     if(url.includes('/42/standings'))return Response.json({data:[{name:'Premier League',rows:[{position:1,team:home,points:29,played:12,wins:9,draws:2,losses:1,scoreDifference:12}]}]});
+     if(url.includes('/42/fixtures'))return Response.json({data:[]});
+   }
+   return Response.json({data:[]});
+  }});
+  server.listen(0,'127.0.0.1',()=>resolve(server));
+ });
+ try{
+ const base='http://127.0.0.1:'+host.address().port,d=await(await fetch(base+'/api/competitions')).json();
+ const et=d.competitions.find(c=>c.id==='hl-309697');assert.deepEqual(et.alternativeIds,['ds-42']);
+ const r=await fetch(base+'/api/standings/hl-309697');assert.equal(r.status,200);const x=await r.json();assert.equal(x.providerLeagueId,'ds-42');assert.equal(x.providerSource,'DataSportsAPI');assert.equal(x.standings[0].table[0].team.id,'ds-11');assert.equal(x.standings[0].table[0].points,29);
+ }finally{await new Promise(resolve=>host.close(resolve))}
+});

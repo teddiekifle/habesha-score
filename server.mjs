@@ -96,7 +96,36 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
     pending.set(key,work); try{return await work}finally{pending.delete(key)}
   }
   const secondaryFormFor=(id,since,date)=>id.startsWith('ds-')?clockFeed.leagues.form(id,since,date):extras.secondaryForm(id,since,date);
-  const secondaryCompetitionFor=(id,kind)=>id.startsWith('ds-')?clockFeed.leagues.competition(id,kind):extras.secondaryCompetition(id,kind);
+  const leagueCatalog=new Map(),leagueProviderPreferences=new Map();let directoryPending=null;
+  const leagueKey=c=>{let area=String(c.area?.name||'').toLowerCase(),name=String(c.name||'').toLowerCase();if(['usa','united states of america'].includes(area))area='united states';if(area==='ethiopia'&&/^(ethiopian )?premier league$/.test(name))name='premier league';if(area==='saudi arabia'&&/^(saudi )?(pro(f(essional)?)?\.? )?league$/.test(name))name='pro league';if(area==='united states'&&/^(mls|major league soccer)$/.test(name))name='mls';return [area,name].map(x=>x.replace(/[^a-z0-9]/g,'')).join('|')};
+  async function getLeagueDirectory(){
+    if(directoryPending)return directoryPending;
+    directoryPending=(async()=>{
+      const jobs=[provider('/competitions',3600000).then(d=>({competitions:d.competitions||[],partial:false})),extras.secondaryLeagues()];
+      if(clockFeed.configured)jobs.push(clockFeed.leagues.competitionDirectory());
+      const results=await Promise.allSettled(jobs),all=results.filter(x=>x.status==='fulfilled').flatMap(x=>x.value.competitions||[]);
+      const groups=new Map();for(const c of all){if(!c?.id||!c.name)continue;leagueCatalog.set(String(c.id),c);const k=leagueKey(c),g=groups.get(k)||[];if(!g.some(x=>String(x.id)===String(c.id)))g.push(c);groups.set(k,g)}
+      const competitions=[...groups.values()].map(g=>{const c=g[0];return {...c,alternativeIds:g.slice(1).map(x=>String(x.id))}});
+      return {competitions,coverageWarning:results.some(x=>x.status==='rejected'||x.value.partial)?'Some additional league directories are unavailable; check provider access and coverage.':null};
+    })();try{return await directoryPending}finally{directoryPending=null}
+  }
+  const getSecondaryCompetition=(id,kind)=>id.startsWith('ds-')?clockFeed.leagues.competition(id,kind):extras.secondaryCompetition(id,kind);
+  const resultAvailable=(d,kind)=>kind==='standings'?(d?.standings||[]).some(g=>g.table?.length):kind==='matches'?!!d?.matches?.length:kind==='teams'?!!d?.teams?.length:!!d?.scorers?.length;
+  async function secondaryCompetitionFor(id,kind,allowFallback=true){
+    let original=null,failure=null;
+    const preferenceKey=id+'|'+kind,pref=allowFallback&&leagueProviderPreferences.get(preferenceKey);
+    if(pref&&Date.now()-pref.at<900000){try{const d=await getSecondaryCompetition(pref.id,kind);if(resultAvailable(d,kind))return {...d,providerLeagueId:pref.id,providerSource:leagueCatalog.get(pref.id)?.source||'Alternate provider'}}catch{}leagueProviderPreferences.delete(preferenceKey)}
+    try{original=await getSecondaryCompetition(id,kind);if(resultAvailable(original,kind)||!allowFallback)return {...original,providerLeagueId:id}}catch(error){failure=error;if(!allowFallback)throw error}
+    // Preserve provider identities even for leagues shown once in the UI.
+    if(!leagueCatalog.has(id))await getLeagueDirectory();
+    const c=leagueCatalog.get(id);
+    const alternatives=c?[...leagueCatalog.values()].filter(x=>String(x.id)!==id&&/^(?:sm|af|hl|ds)-\d+$/.test(String(x.id))&&leagueKey(x)===leagueKey(c)):[];
+    // If the catalog was partial or populated before the alternate was available, re-read it.
+    if(c&&!alternatives.length){await getLeagueDirectory();alternatives.push(...[...leagueCatalog.values()].filter(x=>String(x.id)!==id&&/^(?:sm|af|hl|ds)-\d+$/.test(String(x.id))&&leagueKey(x)===leagueKey(c)))}
+    for(const alt of alternatives.slice(0,3)){try{const data=await getSecondaryCompetition(String(alt.id),kind);if(resultAvailable(data,kind)){if(leagueProviderPreferences.size>=500)leagueProviderPreferences.delete(leagueProviderPreferences.keys().next().value);leagueProviderPreferences.set(preferenceKey,{id:String(alt.id),at:Date.now()});return {...data,providerLeagueId:String(alt.id),providerSource:alt.source||null}}}catch{}}
+    if(original)return {...original,providerLeagueId:id,coverageWarning:'No records were returned by the connected providers for this competition.'};
+    throw publicError(kind==='standings'?'League standings are temporarily unavailable from the connected providers.':'League data is temporarily unavailable from the connected providers.',failure?.status===429?429:502);
+  }
   async function secondaryRecentContext(m){
     const before=Date.parse(m.utcDate);if(!Number.isFinite(before))return {recentForm:[]};
     const date=new Date(before).toISOString().slice(0,10),since=new Date(before-90*86400000).toISOString().slice(0,10);
@@ -188,7 +217,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       const secondaryMatch=u.pathname.match(/^\/api\/matches\/((?:sm|af|hl|ds)-\d+)(?:\/(rich|preview|news|head2head|ratings))?$/);
       if(secondaryMatch){const [_,id,kind]=secondaryMatch;const m=id.startsWith('ds-')?await clockFeed.leagues.match(id):await extras.secondaryDetail(id,kind);if(!m)return json(404,{error:'Match not available'});recordCompleted(m);if(kind==='ratings'){try{return json(200,await extras.playerRatings(m))}catch(error){return json(200,{ratings:[],source:null,coverageWarning:error.safePublicMessage?error.message:'Player ratings temporarily unavailable.'})}}if(kind==='news')return json(200,await extras.news(m.home.name+' '+m.away.name+' football news'));if(kind==='preview')return json(200,await extras.preview(m,u.searchParams.get('lang')==='am'?'am':'en',{venue:m.venue,events:m.events,statistics:m.statistics,formations:m.formations,...await secondaryRecentContext(m)},{focus:u.searchParams.get('focus'),refresh:u.searchParams.get('refresh')==='1'}));if(kind==='head2head')return id.startsWith('hl-')?json(200,await extras.secondaryH2h(m)):json(404,{error:'Head-to-head not available for this secondary provider fixture.'});if(kind==='rich'){const enriched=await fillProviderDetails(m,m,u.searchParams.get('view')||'all');return json(200,(await clockFeed.enrich([{...enriched,category:matchCategory(enriched),periodClock:null,clockSource:null}]))[0])}return json(200,(await clockFeed.enrich([{...m,category:matchCategory(m),periodClock:null,clockSource:null}]))[0])}
       const secondaryStandings=u.pathname.match(/^\/api\/standings\/((?:sm|af|hl|ds)-\d+)$/);
-      if(secondaryStandings){const id=secondaryStandings[1],data=await secondaryCompetitionFor(id,'standings');try{const fixtures=await secondaryCompetitionFor(id,'matches');return json(200,withObservedForm(data,(fixtures.matches||[]).map(m=>({...m,homeTeam:m.home,awayTeam:m.away,score:{fullTime:m.score}})),id))}catch{return json(200,data)}}
+      if(secondaryStandings){const id=secondaryStandings[1],data=await secondaryCompetitionFor(id,'standings');try{const dataId=data.providerLeagueId||id;const fixtures=await secondaryCompetitionFor(dataId,'matches',false);return json(200,withObservedForm(data,(fixtures.matches||[]).map(m=>({...m,homeTeam:m.home,awayTeam:m.away,score:{fullTime:m.score}})),dataId))}catch{return json(200,data)}}
       const secondaryComp=u.pathname.match(/^\/api\/competitions\/((?:sm|af|hl|ds)-\d+)\/(matches|scorers|teams)$/);
       if(secondaryComp)return json(200,await secondaryCompetitionFor(secondaryComp[1],secondaryComp[2]));
       const detail=u.pathname.match(/^\/api\/matches\/(\d+)$/);
@@ -216,7 +245,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       }
       const h2h=u.pathname.match(/^\/api\/matches\/(\d+)\/head2head$/);
       if(h2h){const d=await provider('/matches/'+h2h[1]+'/head2head?limit=10',300000);return json(200,{matches:(d.matches??[]).map(normalize),aggregates:d.aggregates??null});}
-      if(u.pathname==='/api/competitions'){let d={competitions:[]},secondary=[],coverageWarning=null;try{d=await provider('/competitions',3600000)}catch{coverageWarning='Primary competition directory temporarily unavailable; available leagues are shown.'}try{const r=await extras.secondaryLeagues();secondary=r.competitions;if(r.partial)coverageWarning='Some additional leagues could not be retrieved; check provider access and coverage.'}catch{coverageWarning='Secondary provider unavailable or subscription restricted.'}if(clockFeed.configured){try{const ds=await clockFeed.leagues.competitionDirectory();secondary.push(...ds.competitions);if(ds.partial)coverageWarning='Some league directories are temporarily unavailable; available leagues are shown.'}catch{coverageWarning='Some league directories are temporarily unavailable; available leagues are shown.'}}const primary=d.competitions??[];const key=c=>{let area=String(c.area?.name||'').toLowerCase(),name=String(c.name||'').toLowerCase();if(['usa','united states of america'].includes(area))area='united states';if(area==='ethiopia'&&/^(ethiopian )?premier league$/.test(name))name='premier league';if(area==='saudi arabia'&&/^(saudi )?(pro(f(essional)?)?\.? )?league$/.test(name))name='pro league';if(area==='united states'&&/^(mls|major league soccer)$/.test(name))name='mls';return [area,name].map(x=>x.replace(/[^a-z0-9]/g,'')).join('|')};const keys=new Set(primary.map(key));const unique=secondary.filter(c=>{const k=key(c);if(keys.has(k))return false;keys.add(k);return true});return json(200,{competitions:[...primary,...unique],coverageWarning})}
+      if(u.pathname==='/api/competitions')return json(200,await getLeagueDirectory());
       const comp=u.pathname.match(/^\/api\/competitions\/(\d+|[A-Z0-9]{2,5})\/(matches|scorers|teams)$/);
       if(comp){const d=await provider('/competitions/'+comp[1]+'/'+comp[2]+(comp[2]==='matches'?'?limit=30':comp[2]==='scorers'?'?limit=20':''),300000);return json(200,comp[2]==='matches'?{matches:(d.matches??[]).map(normalize)}:d);}
       const form=u.pathname.match(/^\/api\/teams\/(\d+)\/form$/);

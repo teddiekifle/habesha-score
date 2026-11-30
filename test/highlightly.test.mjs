@@ -52,3 +52,11 @@ test('Highlightly league and player API routes expose namespaced IDs without lea
  const p=await(await fetch(base+'/api/players/hl-5')).json();assert.equal(p.id,'hl-5');assert.equal(p.nationality,'Ethiopia');
  }finally{await new Promise(r=>s.close(r))}
 });
+test('Highlightly endpoints accept documented top-level arrays and wrapped objects',async()=>{
+ const i=createIntegrations({highlightlyKey:'mock',fetcher:async url=>{
+  if(url.includes('/leagues/'))return Response.json([{id:11,name:'Serie A',country,seasons:[{season:new Date().getUTCFullYear()}]}]);
+  if(url.includes('/standings?'))return Response.json([{groups:[{name:'Serie A',standings:[{team:home,position:1,points:21,total:{games:7,wins:7,draws:0,loses:0,scoredGoals:19,receivedGoals:7}}]}]}]);
+  return Response.json([]);
+ }});
+ const d=await i.secondaryCompetition('hl-11','standings');assert.equal(d.standings[0].table[0].points,21);
+});

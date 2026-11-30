@@ -82,3 +82,5 @@ body:not(.dark) .star.on{color:#886400}
 .matchstatus b,.matchstatus small{overflow-wrap:normal;white-space:normal}.context-head b{font-size:clamp(26px,2.3vw,38px);letter-spacing:-1px}
 
 .league-search-area{background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:16px;margin:0 0 16px}.league-search-area>label{display:block;font-size:16px;font-weight:800;color:var(--ink);margin-bottom:8px}.league-search-area .search-bar{margin:0 0 12px;width:100%}.league-search-shortcuts{display:flex;flex-wrap:wrap;gap:8px}.league-search-shortcuts button{background:var(--soft);border:1px solid var(--line);padding:9px 12px;border-radius:9px;font-weight:700}.league-search-shortcuts button:hover{border-color:var(--green);color:var(--green)}
+
+#league-search-nav{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}#league-search-nav span:first-child{font-size:22px;line-height:1}.league-profile-search{display:block;margin:12px 0 14px;font-weight:800}.league-search-nav-label{font-size:12px}@media(max-width:720px){#league-search-nav .league-search-nav-label{display:none}#league-search-nav{padding:7px 10px;min-width:42px;justify-content:center}}
