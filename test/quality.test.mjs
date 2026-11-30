@@ -21,7 +21,7 @@ test('upstream unexpected exception text is never revealed to clients',()=>withS
 test('keyboard bypass, accessible status, and secure transport policy are declared',()=>withServer({token:'',fetcher:defaultFetch},async base=>{
  const r=await fetch(base);assert.equal(r.headers.get('strict-transport-security'),'max-age=31536000');
  const html=await r.text();assert.match(html,/href="#main-content"[^>]*>Skip to main content/);assert.match(html,/<main id="main-content" tabindex="-1">/);assert.match(html,/role="status" aria-live="polite"/);
- const js=await(await fetch(base+'/app.js')).text();assert.match(js,/aria-current/);assert.match(js,/aria-pressed/);assert.match(js,/th.scope='col'/);
+ const js=await(await fetch(base+'/app.js')).text();assert.match(js,/aria-current/);assert.match(js,/aria-pressed/);assert.match(await(await fetch(base+'/table.js')).text(),/th.scope='col'/);
  const css=await(await fetch(base+'/styles.css')).text();assert.match(css,/@media\(max-width:1024px\)\{\.top-nav\{display:none\}\.mobile-nav\{display:flex/);assert.match(css,/\.search-bar:focus-within/);
 }));
 test('key status text and form-chip palette meets 4.5:1 contrast on declared surfaces',()=>{

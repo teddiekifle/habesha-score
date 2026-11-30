@@ -1,3 +1,4 @@
+import {renderTable} from './table.js';
 import {matchChanceSignal,CHANCE_POLL} from './chance-signal.js';
 import {translate,localizedError} from './i18n.js';
 import {sortFixtures,kickoffGroups} from './fixture-order.js';
@@ -119,7 +120,7 @@ function fact(label,value){const n=e('div',null,'fact');n.append(e('span',label)
 function tabs(names,selected,fn){const bar=e('div',null,'subtabs');bar.setAttribute('role','group');bar.setAttribute('aria-label',tr('Sections'));for(const t of names){const b=button(t,()=>fn(t),' '+(selected===t?'active':''));b.setAttribute('aria-pressed',String(selected===t));bar.append(b)}return bar}
 function club(t){const b=button(null,()=>t?.id&&go('team',t.id),'club');b.append(crest(t?.crest,name(t)),e('span',name(t)));return b}
 function profileHeader(obj,subtitle,kind,id){const box=e('section',null,'profile-header'),h=e('div',null,'profile-hero'),info=e('div');info.append(e('h2',name(obj)),e('small',subtitle||''));h.append(crest(obj.crest||obj.emblem,name(obj)),info,star(kind,obj,id));box.append(h);return box}
-function table(headers,rows){const wrap=e('div',null,'table-scroll'),t=e('table'),head=e('thead'),tr=e('tr');for(const h of headers){const th=e('th',h);th.scope='col';tr.append(th)}head.append(tr);t.append(head);const body=e('tbody');for(const row of rows){const r=e('tr');for(const cell of row){const td=e('td');if(cell instanceof Node)td.append(cell);else td.textContent=tr(cell??'–');r.append(td)}body.append(r)}t.append(body);wrap.append(t);return wrap}
+function table(headers,rows){return renderTable(headers,rows,{document,translate:tr})}
 function teamButton(t){const b=button(null,()=>t?.id&&go('team',t.id),'table-team');b.append(crest(t?.crest,name(t)),e('span',name(t)));return b}
 function playerButton(p){return button(p?.name||'Unknown player',()=>p?.id&&go('player',p.id),'table-team')}
 function standingsForm(row){const chips=e('div',null,'form-chips standings-form');const recent=row.recentForm||[];const vals=recent.length?recent:String(row.form||'').split(/[, ]+/).filter(x=>['W','D','L'].includes(x)).slice(-5).map(outcome=>({outcome}));for(const item of [...vals].reverse()){const ch=e('span',item.outcome,'form-'+item.outcome);ch.title=item.opponent?item.opponent+' · '+item.score+' · '+fullDate(item.date):tr(({W:'Won',D:'Draw',L:'Lost'})[item.outcome]);ch.setAttribute('aria-label',tr(({W:'Won',D:'Draw',L:'Lost'})[item.outcome]));chips.append(ch)}if(!vals.length)chips.textContent='–';return chips}
