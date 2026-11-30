@@ -42,3 +42,4 @@ test('date feed reconciles contradictory batch state and excludes overdue schedu
  if(url.endsWith('/matches/103'))return Response.json({...base,id:103});
  return Response.json({matches:[{...base,id:101},{...base,id:102},{...base,id:103}]});
 },async base=>{const day=new Date(Date.now()-3600000+10800000).toISOString().slice(0,10);const d=await(await fetch(base+'/api/matches?date='+day)).json();assert.deepEqual(d.matches.map(x=>x.category),['live','finished','pending']);assert.equal(d.pendingCount,1);assert.equal(d.matches[0].score.home,1)}));
+test('startup shell responses are marked for the offline cache',()=>server('',fetch,async base=>{for(const path of ['/','/app.js','/match-clock.js','/styles.css','/sw.js']){const r=await fetch(base+path);assert.equal(r.status,200);assert.equal(r.headers.get('X-Habesha-App'),'1')}}));

@@ -51,3 +51,7 @@ Football-data.org remains the source of canonical IDs, fixtures and scores. API-
 ## Version 4 — Sports provider options
 For Sportmonks, set `SPORTMONKS_API_TOKEN` in Render (not `API_FOOTBALL_KEY`). The backend uses Sportmonks when configured. A RapidAPI key can instead be set in `RAPIDAPI_FOOTBALL_KEY` (or set `API_FOOTBALL_PROVIDER=rapidapi` with the existing API-Football key). Keep all keys private.
 Form is computed from actual completed matches before kickoff. Match clock displays provider-reported minutes/seconds only, refreshing the live match view every minute. No fabricated elapsed time or statistics.
+
+## Startup and AI analysis improvements
+Render free compute can sleep after idle time. A returning browser with the installed service worker can load the cached app shell immediately while a foreground data request wakes the backend. First-time visitors may still see Render's own startup page; eliminating cold starts requires an always-on hosting plan or separately hosted static frontend. No artificial background keep-alive requests are used.
+AI analysis now gathers available completed team fixtures, head-to-head and standings context before generating a structured report with the free OpenRouter router. Missing evidence is explicitly acknowledged. Report requests remain on-demand, cached and quota-limited.
