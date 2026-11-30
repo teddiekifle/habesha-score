@@ -1,11 +1,10 @@
 import http from 'node:http';
+import {boundedJson,createWindowLimit,publicError} from './defensive.mjs';
 import {createIntegrations,mergeFeeds} from './integrations.mjs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const root = new URL('./public/', import.meta.url);
-const cache = new Map();
-const pending = new Map();
 const live = new Set(['IN_PLAY','PAUSED','LIVE','EXTRA_TIME','PENALTY_SHOOTOUT']);
 export function validDate(s) {
   return /^\d{4}-\d{2}-\d{2}$/.test(s ?? '') && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0,10)===s;
@@ -48,16 +47,18 @@ export function matchCategory(m,now=Date.now()){
 }
 export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetch,sportsKey=process.env.API_FOOTBALL_KEY,rapidKey=process.env.RAPIDAPI_FOOTBALL_KEY,sportmonksKey=process.env.SPORTMONKS_API_TOKEN,sportsMode=process.env.API_FOOTBALL_PROVIDER,serperKey=process.env.SERPER_API_KEY,routerKey=process.env.OPENROUTER_API_KEY}={}) {
   const extras=createIntegrations({sportsKey,rapidKey,sportmonksKey,sportsMode,serperKey,routerKey,fetcher});
-  const observed=new Map();let lastSweep=0;
+  const observed=new Map(),cache=new Map(),pending=new Map();let lastSweep=0;
+  const providerLimit=createWindowLimit(10);const expensiveLimit=createWindowLimit(12);let expensiveInFlight=0;
   async function provider(path,ttl,unfold=false) {
-    if(!token) throw Object.assign(new Error('Live data is not configured. Add FOOTBALL_DATA_TOKEN on the server.'),{status:503});
-    const key=token+'|'+path+'|'+unfold, hit=cache.get(key);
+    if(!token) throw publicError('Live data is not configured. Add FOOTBALL_DATA_TOKEN on the server.',503);
+    const key=path+'|'+unfold, hit=cache.get(key);
     if(hit && Date.now()-hit.time<ttl) return hit.value;
     if(pending.has(key)) return pending.get(key);
+    if(pending.size>=8||!providerLimit())throw publicError('Sports feed temporarily busy. Please retry shortly.',429);
     const work=(async()=>{
-      const resp=await fetcher('https://api.football-data.org/v4'+path,{headers:{'X-Auth-Token':token,...(unfold?{'X-Unfold-Lineups':'true','X-Unfold-Goals':'true','X-Unfold-Bookings':'true','X-Unfold-Subs':'true'}:{})},signal:AbortSignal.timeout(12000)});
-      if(!resp.ok) throw Object.assign(new Error(resp.status===429?'Sports provider rate limit reached. Try again shortly.':resp.status===403?'This competition or feature is not included in the provider plan.':'Sports provider is temporarily unavailable.'),{status:resp.status===429?429:502});
-      const value=await resp.json();
+      const resp=await fetcher('https://api.football-data.org/v4'+path,{headers:{'X-Auth-Token':token,...(unfold?{'X-Unfold-Lineups':'true','X-Unfold-Goals':'true','X-Unfold-Bookings':'true','X-Unfold-Subs':'true'}:{})},redirect:'error',signal:AbortSignal.timeout(12000)});
+      if(!resp.ok) throw publicError(resp.status===429?'Sports provider rate limit reached. Try again shortly.':resp.status===403?'This competition or feature is not included in the provider plan.':'Sports provider is temporarily unavailable.',resp.status===429?429:502);
+      const value=await boundedJson(resp);
       if(cache.size>=200) cache.delete(cache.keys().next().value);
       cache.set(key,{time:Date.now(),value}); return value;
     })();
@@ -88,11 +89,13 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       if(!req.url||req.url.length>2048)return json(414,{error:'Request URL too long'});
       const u=new URL(req.url,'http://localhost');
       if(req.method!=='GET'){res.setHeader('Allow','GET');return json(405,{error:'Method not allowed'})}
+      if(u.pathname.startsWith('/api/')&&req.headers['sec-fetch-site']==='cross-site')return json(403,{error:'Cross-site API requests are not supported.'});
       if(u.pathname.startsWith('/api/')&&u.pathname!=='/api/status'){
         const now=Date.now(),ip=req.socket.remoteAddress||'unknown';const costly=/\/(preview|news)$/.test(u.pathname);
         const key=ip+'|'+(costly?'costly':'normal'),limit=costly?12:180;let b=budgets.get(key);
         if(!b||now-b.start>=60000){b={start:now,count:0};budgets.set(key,b)}
         if(b.count>=limit){res.setHeader('Retry-After',String(Math.max(1,Math.ceil((b.start+60000-now)/1000))));return json(429,{error:'Too many requests. Please wait a moment.'})}
+        if(costly){if(expensiveInFlight>=4||!expensiveLimit()){res.setHeader('Retry-After','60');return json(429,{error:'Report or news service temporarily busy.'})}expensiveInFlight++;let released=false;const release=()=>{if(!released){released=true;expensiveInFlight=Math.max(0,expensiveInFlight-1)}};res.once('finish',release);res.once('close',release)}
         b.count++;
         if(budgets.size>1000)for(const [k,v] of budgets)if(now-v.start>=60000)budgets.delete(k);
         if(budgets.size>2000)budgets.delete(budgets.keys().next().value);
@@ -136,7 +139,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       const secondaryComp=u.pathname.match(/^\/api\/competitions\/((?:sm|af)-\d+)\/(matches|scorers|teams)$/);
       if(secondaryComp)return json(200,await extras.secondaryCompetition(secondaryComp[1],secondaryComp[2]));
       const detail=u.pathname.match(/^\/api\/matches\/(\d+)$/);
-      if(detail){const data=await provider('/matches/'+detail[1],60000,true);const prev=observed.get(data.id);const m=prev?reconcileMatch(prev,data):data;observed.set(m.id,m);return json(200,{...normalize(m),category:matchCategory(m)})}
+      if(detail){const data=await provider('/matches/'+detail[1],60000,true);const prev=observed.get(data.id);const m=prev?reconcileMatch(prev,data):data;observed.set(m.id,m);if(observed.size>1000)observed.delete(observed.keys().next().value);return json(200,{...normalize(m),category:matchCategory(m)})}
       const rich=u.pathname.match(/^\/api\/matches\/(\d+)\/(rich|preview|news)$/);
       if(rich){const raw=await provider('/matches/'+rich[1],60000,true);const m=normalize(observed.has(raw.id)?reconcileMatch(raw,observed.get(raw.id)):raw);if(rich[2]==='rich')return json(200,await extras.details(m));if(rich[2]==='preview'){const context=await analysisContext(m);return json(200,await extras.preview(m,u.searchParams.get('lang')==='am'?'am':'en',context));}return json(200,await extras.news((m.home?.name||'')+' '+(m.away?.name||'')+' football news'));}
       if(u.pathname==='/api/news')return json(200,await extras.news());
@@ -174,7 +177,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       const bytes=await readFile(new URL(file,root));
       res.writeHead(200,{'Content-Type':types[file.split('.').pop()],'X-Habesha-App':'1','Cache-Control':'no-cache','Content-Length':bytes.length});
       res.end(bytes);
-    }catch(e){json(e.status||502,{error:e.status?e.message:'Unable to load sports data. Please retry.'})}
+    }catch(e){json(e.safePublicMessage&&[400,403,404,429,502,503].includes(e.status)?e.status:502,{error:e.safePublicMessage?e.message:'Unable to load sports data. Please retry.'})}
   });
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)) createServer().listen(Number(process.env.PORT||3000),'0.0.0.0',()=>console.log('Habesha Score running'));

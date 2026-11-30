@@ -24,3 +24,10 @@
 - Re-run the automated test suite on each change.
 
 No finite suite proves a system has no bugs or vulnerabilities.
+
+## Additional defensive hardening
+- Bounded provider response reads (8 MiB general, 1 MiB AI), type checks and rejection of unexpected response shapes.
+- Outbound provider requests disallow redirects; credentials remain scoped to configured provider endpoints.
+- Per-process global provider call budgets, bounded in-flight requests, expensive endpoint concurrency limiting, and per-client rate limits.
+- Cross-site browser API requests rejected; generic responses for unexpected upstream exceptions.
+- Test suite exercises these defensive controls using local mock providers. The limits are intentionally conservative for free-tier services and can return a temporary 429 during demand spikes. Render restarts reset in-memory limits; this is not distributed DDoS protection.

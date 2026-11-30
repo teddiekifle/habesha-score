@@ -9,6 +9,6 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server.mjs",
     "test": "node --test",
-    "check": "node --check server.mjs && node --check integrations.mjs && node --check public/app.js && node --check public/match-clock.js && node --check public/sw.js"
+    "check": "node --check defensive.mjs && node --check server.mjs && node --check integrations.mjs && node --check public/app.js && node --check public/match-clock.js && node --check public/sw.js"
   }
 }
