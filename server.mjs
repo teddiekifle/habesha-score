@@ -7,6 +7,8 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const root = new URL('./public/', import.meta.url);
+const appRelease=(await readFile(new URL('sw.js',root),'utf8')).match(/const CACHE='([^']+)'/)?.[1];
+if(!appRelease)throw new Error('App release identifier missing');
 const live = new Set(['IN_PLAY','PAUSED','LIVE','EXTRA_TIME','PENALTY_SHOOTOUT']);
 export function validDate(s) {
   return /^\d{4}-\d{2}-\d{2}$/.test(s ?? '') && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0,10)===s;
@@ -209,7 +211,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       const file=Object.hasOwn(files,u.pathname)?files[u.pathname]:null; if(!file)return json(404,{error:'Not found'});
       const types={html:'text/html; charset=utf-8',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webmanifest:'application/manifest+json'};
       const bytes=await readFile(new URL(file,root));
-      res.writeHead(200,{'Content-Type':types[file.split('.').pop()],'X-Habesha-App':'1','Cache-Control':'no-cache','Content-Length':bytes.length});
+      res.writeHead(200,{'Content-Type':types[file.split('.').pop()],'X-Habesha-App':'1','X-Habesha-Release':appRelease,'Cache-Control':file==='sw.js'?'no-store':'no-cache','Content-Length':bytes.length});
       res.end(bytes);
     }catch(e){json(e.safePublicMessage&&[400,403,404,429,502,503].includes(e.status)?e.status:502,{error:e.safePublicMessage?e.message:'Unable to load sports data. Please retry.'})}
   });
