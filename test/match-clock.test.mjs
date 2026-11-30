@@ -1,10 +1,40 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {liveMatchClock,syncClockSnapshot,monotonicClock} from '../public/match-clock.js';
+import {liveMatchClock,syncClockSnapshot} from '../public/match-clock.js';
 const t=Date.parse('2026-11-29T16:30:00Z'),m={category:'live',status:'IN_PLAY',utcDate:new Date(t).toISOString()};
-test('estimated clock ticks each second and accounts for halftime',()=>{assert.equal(liveMatchClock(m,t+600000).label,'~10:00');assert.equal(liveMatchClock(m,t+601000).label,'~10:01');assert.equal(liveMatchClock(m,t+50*60000).label,'~HT 5:00');assert.equal(liveMatchClock(m,t+75*60000).label,'~60:00');assert.equal(liveMatchClock(m,t+106*60000).label,'~90+1:00')});
-test('actual minutes override estimate and non-live games have no clock',()=>{assert.deepEqual(liveMatchClock({...m,providerMinute:63,providerSeconds:24},t+600000),{label:'63:24',estimated:false});assert.equal(liveMatchClock({...m,status:'PAUSED'},t+600000).label,'HT');assert.equal(liveMatchClock({...m,category:'finished'},t+600000),null);assert.equal(liveMatchClock({...m,category:'pending'},t+600000),null);assert.equal(liveMatchClock(m,t+4*3600000).label,'LIVE')});
-
-test('same provider snapshot keeps ticking across refreshes',()=>{const report={...m,providerMinute:63,providerSeconds:24};const first=syncClockSnapshot(report,null,t+75*60000);const same=syncClockSnapshot(report,first,first.at+60000);assert.equal(same.at,first.at);assert.equal(liveMatchClock(report,first.at+70000,same).label,'~64:34');const updated={...report,providerMinute:65,providerSeconds:3};const next=syncClockSnapshot(updated,same,first.at+80000);assert.equal(liveMatchClock(updated,next.at,next).label,'65:03');assert.equal(liveMatchClock(updated,next.at+2000,next).label,'~65:05');assert.equal(syncClockSnapshot({...updated,status:'PAUSED'},next),null)});
-
-test('clock does not jump backwards from 90 minutes to 85 after refresh',()=>{const at=t+105*60000;const a=monotonicClock(m,liveMatchClock(m,at));assert.equal(a.value.label,'~90+0:00');const report={...m,providerMinute:85,providerSeconds:0};const snap=syncClockSnapshot(report,null,at+1000);const b=monotonicClock(report,liveMatchClock(report,at+1000,snap),a.state);assert.equal(b.value.label,'~90+0:00');assert.equal(b.value.correction,'85:00');const c=monotonicClock(report,liveMatchClock(report,at+306000,snap),b.state);assert.equal(c.value.label,'~90+0:05');assert.equal(monotonicClock({...m,status:'PAUSED'},{label:'HT',estimated:false},c.state).state,null);assert.equal(monotonicClock({...m,category:'finished'},null,c.state).state,null)});
+test('kickoff time never manufactures live minutes, halftime or stoppage time',()=>{
+ for(const elapsed of [0,12,45,50,75,100,105,110,240])assert.deepEqual(liveMatchClock(m,t+elapsed*60000),{label:'LIVE',estimated:false,unavailable:true});
+});
+test('actual minutes and seconds display exactly as reported, without fake precision',()=>{
+ assert.deepEqual(liveMatchClock({...m,providerMinute:63,providerSeconds:24},t),{label:'63:24',estimated:false});
+ assert.equal(liveMatchClock({...m,minute:85},t).label,'85′');
+ assert.equal(liveMatchClock({...m,providerMinute:90,providerExtra:3},t).label,'90+3′');
+ assert.equal(liveMatchClock({...m,providerMinute:90,providerExtra:3,providerSeconds:24},t).label,'90+3:24');
+});
+test('same snapshot cannot advance the minute with wall-clock elapsed time',()=>{
+ const report={...m,providerMinute:85,providerSeconds:24},first=syncClockSnapshot(report,null,t);
+ const repeated=syncClockSnapshot(report,first,t+60000);assert.equal(repeated.at,first.at);
+ assert.equal(liveMatchClock(report,t+70000,repeated).label,'85:24');
+ assert.equal(liveMatchClock(report,t+181000,repeated).label,'LIVE');
+});
+test('corrected provider reading 85 replaces incorrect 90 immediately',()=>{
+ const old={...m,providerMinute:90,providerSeconds:0},prior=syncClockSnapshot(old,null,t);
+ assert.equal(liveMatchClock(old,t,prior).label,'90:00');
+ const corrected={...m,providerMinute:85,providerSeconds:0},next=syncClockSnapshot(corrected,prior,t+1000);
+ assert.equal(next.at,t+1000);assert.equal(liveMatchClock(corrected,t+1000,next).label,'85:00');
+ assert.equal(liveMatchClock(corrected,t+60000,next).label,'85:00');
+});
+test('halftime, penalties, extra time and finished status are provider-driven',()=>{
+ assert.equal(liveMatchClock({...m,status:'PAUSED'},t).label,'HT');
+ assert.equal(liveMatchClock({...m,providerPhase:'HT'},t).label,'HT');
+ assert.equal(liveMatchClock({...m,status:'PENALTY_SHOOTOUT'},t).label,'PEN');
+ assert.equal(liveMatchClock({...m,status:'EXTRA_TIME'},t).label,'ET');
+ assert.equal(liveMatchClock({...m,category:'finished'},t),null);
+ assert.equal(liveMatchClock({...m,category:'pending'},t),null);
+ assert.equal(syncClockSnapshot({...m,status:'PAUSED',minute:45},null,t),null);
+});
+test('invalid provider minute and seconds do not become fabricated times',()=>{
+ assert.equal(liveMatchClock({...m,providerMinute:-1},t).label,'LIVE');
+ assert.equal(liveMatchClock({...m,providerMinute:999},t).label,'LIVE');
+ assert.equal(liveMatchClock({...m,providerMinute:85,providerSeconds:70},t).label,'85′');
+});
