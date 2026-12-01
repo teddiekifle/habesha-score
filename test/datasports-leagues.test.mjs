@@ -94,3 +94,22 @@ test('Highlightly club profiles join only one verified same-league team and expo
   assert.deepEqual((await read('/api/teams/hl-101/squad')).squad,[]);
  }finally{await new Promise(resolve=>host.close(resolve))}
 });
+
+test('verified Saudi club aliases work from a direct profile link and never match a different country',async()=>{
+ const {createServer}=await import('../server.mjs');
+ let country='Saudi Arabia';
+ const make=()=>new Promise(resolve=>{
+  const server=createServer({token:'mock',sportsKey:'',sportmonksKey:'',highlightlyKey:'hl',clockKey:'ds',fetcher:async url=>{
+   if(url.includes('highlightly.net')&&url.includes('/teams/2495916'))return Response.json({data:{id:2495916,name:'Al-Hilal Saudi'}});
+   if(url.includes('datasportsapi.com')&&url.includes('/teams/48558'))return Response.json({data:{id:48558,name:'Al-Hilal',country:{name:country},venue:{name:'Venue'}}});
+   return Response.json({data:[]});
+  }});server.listen(0,'127.0.0.1',()=>resolve(server));
+ });
+ for(const expected of ['ds-48558',undefined]){
+  const host=await make();try{
+   const r=await fetch('http://127.0.0.1:'+host.address().port+'/api/teams/hl-2495916');assert.equal(r.status,200);
+   assert.equal((await r.json()).linkedTeamId,expected);
+  }finally{await new Promise(resolve=>host.close(resolve))}
+  country='United Arab Emirates';
+ }
+});

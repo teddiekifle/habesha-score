@@ -130,8 +130,27 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
   const clubNameKey=n=>String(n||'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/\s+(?:a?fc|cf)$/,'').replace(/[^a-z0-9]/g,'');
   const clubAreaKey=n=>String(n||'').toLowerCase().replace(/[^a-z]/g,'').replace(/^(usa|unitedstatesofamerica)$/,'unitedstates');
   const clubLinks=new Map();
-  // Both league rosters independently identify this Saudi club; validated live on 2026-11-30.
-  const verifiedClubLinks=new Map([['hl-2501873',{id:'ds-112244',name:'Al-Nassr',area:'Saudi Arabia'}]]);
+  // Both Saudi Pro League rosters independently identify these clubs; validated live on 2026-11-30.
+  const verifiedClubLinks=new Map([
+    [2495916,48558,'Al-Hilal Saudi','Al-Hilal'],
+    [2496767,199769,'Al-Qadisiyah','Al-Qadsiah'],
+    [2501873,112244,'Al-Nassr','Al-Nassr'],
+    [2493363,231366,'Al-Ahli Saudi','Al-Ahli'],
+    [2501022,81685,'Al-Ittihad FC','Al-Ittihad'],
+    [8947347,199768,'NEOM SC','Neom SC'],
+    [2497618,225105,'Al-Ettifaq','Al-Ettifaq'],
+    [2502724,32969,'Al Shabab','Al-Shabab'],
+    [22754822,231368,'Al Diriyah','Diriyah'],
+    [2492512,224377,'Al Khaleej Saihat','Al-Khaleej'],
+    [8943943,231369,'Al Kholood','Al-Kholood'],
+    [8945645,225106,'Al Riyadh','Al-Riyadh'],
+    [2506128,195275,'Al-Fayha FC','Al-Fayha'],
+    [2494214,199767,'Al-Faisaly','Al Faisaly'],
+    [2506979,219557,'Al-Hazem','Al-Hazem'],
+    [2495065,230145,'Al-Fateh SC','Al-Fateh'],
+    [2499320,224423,'Al Taawoun FC','Al-Taawoun'],
+    [2512085,224376,'Abha','Abha']
+  ].map(([hl,ds,name,alternateName])=>['hl-'+hl,{id:'ds-'+ds,name,alternateName,area:'Saudi Arabia'}]));
   async function secondaryClubProfile(id){
     if(id.startsWith('ds-'))return applyClubFacts(await clockFeed.leagues.team(id));
     const original=await extras.secondaryTeam(id);
@@ -145,7 +164,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
     if(cached&&Date.now()-cached.at<86400000)candidates.push(cached);
     const check=async c=>{
       try{const profile=await clockFeed.leagues.team(c.id);
-        if(profile.id!==c.id||clubNameKey(profile.name)!==name||!clubAreaKey(c.area)||clubAreaKey(profile.area?.name)!==clubAreaKey(c.area))return null;
+        if(profile.id!==c.id||clubNameKey(profile.name)!==(c.alternateName?clubNameKey(c.alternateName):name)||!clubAreaKey(c.area)||clubAreaKey(profile.area?.name)!==clubAreaKey(c.area))return null;
         if(clubLinks.size>=1000)clubLinks.delete(clubLinks.keys().next().value);
         clubLinks.set(id,{...c,at:Date.now()});
         return applyClubFacts({...original,...profile,id:original.id,name:original.name,shortName:original.shortName,crest:original.crest||profile.crest,source:original.source,profileSource:'DataSportsAPI',linkedTeamId:profile.id});
