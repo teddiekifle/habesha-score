@@ -113,3 +113,12 @@ test('verified Saudi club aliases work from a direct profile link and never matc
   country='United Arab Emirates';
  }
 });
+
+test('missing or empty squad results are never treated as confirmed data',async()=>{
+ let response=null;
+ const ds=createDataSportsLeagues({err:message=>Error(message),request:async()=>response});
+ assert.ok((await ds.squad('ds-11')).coverageWarning);
+ response={data:[]};assert.ok((await ds.squad('ds-11')).coverageWarning);
+ response={data:[{id:34,name:'Example Player'}]};assert.equal((await ds.squad('ds-11')).squad.length,1);
+ assert.equal((await ds.squad('ds-11')).coverageWarning,undefined);
+});

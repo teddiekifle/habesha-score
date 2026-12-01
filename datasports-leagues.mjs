@@ -64,7 +64,10 @@ export function createDataSportsLeagues({request,err}){
   const colors=[t.colors?.primary,t.colors?.secondary].filter(x=>typeof x==='string'&&/^#[0-9a-f]{6}$/i.test(x));
   return {...basic,source:'DataSportsAPI',area:{name:t.country?.name},venue:t.venue?.name,founded:typeof t.foundedOn==='string'&&/^\d{4}/.test(t.foundedOn)?t.foundedOn.slice(0,4):null,clubColors:colors.length?[...new Set(colors)].join(' / '):null,coach:t.manager?.name?{name:t.manager.name}:null};
  }
- async function squad(id){const d=await request('teams/'+id.slice(3)+'/squad',43200000);return {squad:rows(d).map(dsPlayer).filter(Boolean)}}
+ async function squad(id){const d=await request('teams/'+id.slice(3)+'/squad',43200000);
+  if(!Array.isArray(d?.data))return {squad:[],coverageWarning:'Squad temporarily unavailable from DataSportsAPI. Please retry.'};
+  const squad=rows(d).map(dsPlayer).filter(Boolean);return squad.length?{squad}:{squad,coverageWarning:'No squad records supplied by DataSportsAPI.'};
+ }
  async function teamMatches(id,recentOnly=false){
   const r=await Promise.allSettled((recentOnly?['recent']:['recent','upcoming']).map(type=>request('teams/'+id.slice(3)+'/fixtures?'+query({type,page:0}),900000)));
   const good=r.filter(x=>x.status==='fulfilled'&&Array.isArray(x.value?.data));if(!good.length)throw err('Club fixtures unavailable.',404);

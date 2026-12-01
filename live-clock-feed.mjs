@@ -95,7 +95,9 @@ export function createLiveClockFeed({key,fetcher=fetch,now=Date.now}={}){
       if(!r.ok)return null;
       const value=await boundedJson(r,8*1024*1024);
       if(detailCache.size>=300)detailCache.delete(detailCache.keys().next().value);
-      detailCache.set(path,{at:now(),value,ttl:mapDataSportsLineups(value.data)?confirmedTtl:ttl});return value;
+      // An empty provider collection could be a temporary coverage gap; never retain it for hours.
+      const cacheTtl=Array.isArray(value.data)&&!value.data.length?Math.min(ttl,60000):mapDataSportsLineups(value.data)?confirmedTtl:ttl;
+      detailCache.set(path,{at:now(),value,ttl:cacheTtl});return value;
     }catch{return null;}})();
     detailPending.set(path,work);try{return await work}finally{detailPending.delete(path)}
   }
