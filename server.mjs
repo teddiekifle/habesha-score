@@ -338,7 +338,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       if(secondaryPlayer)return json(200,secondaryPlayer[1].startsWith('ds-')?await clockFeed.leagues.player(secondaryPlayer[1]):await extras.secondaryPlayer(secondaryPlayer[1]));
       const player=u.pathname.match(/^\/api\/players\/(\d+)$/);
       if(player){const p=await provider('/persons/'+player[1],300000);return json(200,{...p,...await extras.playerPortrait(p)})}
-      const files={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/match-clock.js':'match-clock.js','/wall-clock.js':'wall-clock.js','/fixture-order.js':'fixture-order.js','/i18n.js':'i18n.js','/chance-signal.js':'chance-signal.js','/table.js':'table.js','/player-ratings.js':'player-ratings.js','/player-directory.js':'player-directory.js','/icon.svg':'icon.svg','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js'};
+      const files={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/match-clock.js':'match-clock.js','/wall-clock.js':'wall-clock.js','/fixture-order.js':'fixture-order.js','/i18n.js':'i18n.js','/chance-signal.js':'chance-signal.js','/table.js':'table.js','/player-ratings.js':'player-ratings.js','/player-directory.js':'player-directory.js','/club-colors.js':'club-colors.js','/icon.svg':'icon.svg','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js'};
       const file=Object.hasOwn(files,u.pathname)?files[u.pathname]:null; if(!file)return json(404,{error:'Not found'});
       const types={html:'text/html; charset=utf-8',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webmanifest:'application/manifest+json'};
       const bytes=await readFile(new URL(file,root));
