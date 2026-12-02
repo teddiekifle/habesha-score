@@ -58,7 +58,7 @@ test('player profile statistics split club and country, preserve zero and omit m
    row(team,league,{goals:0,assists:2,appearances:10}),row(team,league,{goals:0,assists:2},'home'),
    row(country,cup,{cleanSheets:3,saves:12,appearances:4})],meta:{historyFrom:'2025-01-01'}});
   if(path.endsWith('/national-team'))return Response.json({data:[{team:country,appearances:4,goals:0}]});
-  if(path.endsWith('/42'))return Response.json({data:{id:42,name:'Example Player',position:'goalkeeper',team}});
+  if(path.endsWith('/42'))return Response.json({data:{id:42,name:'Example Player',position:'goalkeeper',country:{name:country.name},team}});
   return new Response(null,{status:404});
  }});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -75,4 +75,16 @@ test('player profile statistics split club and country, preserve zero and omit m
   assert.equal(result.other.length,0);
   assert.equal(result.historyFrom,'2025-01-01');
  }finally{await new Promise(r=>server.close(r))}
+});
+
+test('country competition stats survive a separate national-team endpoint outage',async()=>{
+ const {createDataSportsLeagues}=await import('../datasports-leagues.mjs');
+ const ds=createDataSportsLeagues({err:message=>Error(message),request:async path=>path.endsWith('/career')?{data:[{
+  type:'overall',team:{id:8,name:'Brazil'},league:{id:9,name:'World Cup Qual. CONMEBOL'},
+  season:{id:10,year:'2026'},statistics:{appearances:9,cleanSheets:4}
+ }]}:null});
+ const stats=await ds.playerStats({id:'ds-1',nationality:'Brazil'});
+ assert.equal(stats.national[0].statistics.cleanSheets,4);
+ assert.deepEqual(stats.club,[]);
+ assert.ok(stats.coverageWarning);
 });

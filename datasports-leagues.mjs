@@ -100,12 +100,14 @@ export function createDataSportsLeagues({request,err}){
   }
   return null;
  }
- async function playerStats(id,currentTeamId){
-  const path='players/'+id.slice(3);
+ async function playerStats(profile){
+  const path='players/'+profile.id.slice(3);
   const [career,national]=await Promise.all([request(path+'/career',1800000),request(path+'/national-team',1800000)]);
   const count=v=>Number.isSafeInteger(v)&&v>=0?v:null;
   const nationalTeams=rows(national).map(r=>({team:dsTeam(r.team),appearances:count(r.appearances),goals:count(r.goals)})).filter(r=>r.team);
   const nationalIds=new Set(nationalTeams.map(r=>r.team.id));
+  const nationality=personName(profile.nationality);
+  const nationalCompetition=/^(?:(?:FIFA )?World Cup(?: Qual(?:\.|ification|ifiers)?(?: .+)?)?|International Friendly Games|(?:UEFA )?Nations League(?: [A-D])?|Copa Am[eé]rica|(?:UEFA )?Euro(?:pean Championship)?(?: Qual(?:\.|ification|ifiers)?(?: .+)?)?|Africa Cup of Nations(?: Qual(?:\.|ification|ifiers)?(?: .+)?)?|(?:AFC )?Asian Cup(?: Qual(?:\.|ification|ifiers)?(?: .+)?)?|CONCACAF Gold Cup)$/i;
   const groups={club:[],national:[],other:[]};
   const seen=new Set();
   for(const r of rows(career)){
@@ -118,8 +120,9 @@ export function createDataSportsLeagues({request,err}){
    const statistics=Object.fromEntries(['appearances','goals','assists','cleanSheets','saves'].map(k=>[k,count(r.statistics?.[k])]));
    if(Object.values(statistics).every(v=>v===null))continue;
    let section='other';
-   if(team&&nationalIds.has(team.id))section='national';
-   else if(team&&(team.id===currentTeamId||r.league.country?.name||/^(?:UEFA (?:Champions League|Europa League|Conference League|Super Cup)|(?:FIFA )?Club World Cup|AFC Champions League(?: Elite| Two)?|Copa Libertadores|Copa Sudamericana|CAF Champions League|CONCACAF Champions Cup)$/i.test(r.league.name)))section='club';
+   const isCountryCompetition=team&&nationality&&personName(team.name)===nationality&&nationalCompetition.test(r.league.name);
+   if(team&&(nationalIds.has(team.id)||isCountryCompetition))section='national';
+   else if(team&&(team.id===profile.currentTeam?.id||r.league.country?.name||/^(?:UEFA (?:Champions League|Europa League|Conference League|Super Cup)|(?:FIFA )?Club World Cup|AFC Champions League(?: Elite| Two)?|Copa Libertadores|Copa Sudamericana|CAF Champions League|CONCACAF Champions Cup)$/i.test(r.league.name)))section='club';
    groups[section].push({team,competition:r.league.name,season,statistics});
   }
   return {...groups,nationalTeams,source:'DataSportsAPI',historyFrom:career?.meta?.historyFrom||null,

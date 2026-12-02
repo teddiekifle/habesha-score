@@ -362,7 +362,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
         if(view){
           const profile=id.startsWith('ds-')?await loadProfile().catch(()=>null):clockFeed.configured?await clockFeed.leagues.linkedPlayer(await loadProfile()):null;
           if(!profile)return json(200,{club:[],national:[],other:[],nationalTeams:[],coverageWarning:'Player statistics unavailable from the connected providers.'});
-          return json(200,await clockFeed.leagues.playerStats(profile.id,profile.currentTeam?.id));
+          return json(200,await clockFeed.leagues.playerStats(profile));
         }
         const profile=await loadProfile();
         return json(200,/^\d+$/.test(id)?{...profile,...await extras.playerPortrait(profile)}:profile);
