@@ -112,3 +112,23 @@ test('Spain’s Primera División and LaLiga are merged without changing identif
   assert.equal(d.competitions.find(c=>c.id===22).name,'Primera División');
  }finally{await new Promise(resolve=>s.close(resolve))}
 });
+
+test('La Liga Fixtures reuses the daily feed when the league endpoint is rate limited',()=>{
+ const date='2026-12-02',competition={id:2014,code:'PD',name:'Primera Division',area:{name:'Spain'}};
+ return server('league-token',async url=>{
+  if(url.includes('/competitions/PD/matches'))return new Response(null,{status:429});
+  if(url.includes('/matches?dateFrom='))return Response.json({matches:[
+   {id:12,utcDate:date+'T17:00:00Z',status:'FINISHED',competition},
+   {id:13,utcDate:date+'T19:00:00Z',status:'TIMED',competition:{id:2021,code:'PL',name:'Premier League'}}
+  ]});
+  return Response.json({matches:[]});
+ },async base=>{
+  assert.equal((await fetch(base+'/api/matches?date='+date)).status,200);
+  const r=await fetch(base+'/api/competitions/PD/matches');
+  assert.equal(r.status,200);
+  const data=await r.json();
+  assert.deepEqual(data.matches.map(m=>m.id),[12]);
+  assert.equal(data.matches[0].competition.name,'La Liga');
+  assert.match(data.coverageWarning,/league schedule feed is unavailable/);
+ });
+});

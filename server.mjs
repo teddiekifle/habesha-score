@@ -68,7 +68,7 @@ export function matchCategory(m,now=Date.now()){
 export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetch,sportsKey=process.env.API_FOOTBALL_KEY,rapidKey=process.env.RAPIDAPI_FOOTBALL_KEY,sportmonksKey=process.env.SPORTMONKS_API_TOKEN,sportsMode=process.env.API_FOOTBALL_PROVIDER,serperKey=process.env.SERPER_API_KEY,routerKey=process.env.OPENROUTER_API_KEY,clockKey=process.env.DATASPORTS_API_KEY,highlightlyKey=process.env.HIGHLIGHTLY_API_KEY||process.env.HIGHLIGHTLY_KEY||process.env.HIGHLITLY_API_KEY||process.env.HIGHLITLY_KEY||process.env.HIGHLIGHTLY_TOKEN||process.env.HIGHLIGHTLY||process.env.highlightly,highlightlyMode=process.env.HIGHLIGHTLY_PROVIDER}={}) {
   const extras=createIntegrations({sportsKey,rapidKey,sportmonksKey,sportsMode,serperKey,routerKey,highlightlyKey,highlightlyMode,fetcher});
   const clockFeed=createLiveClockFeed({key:clockKey,fetcher});
-  const observed=new Map(),cache=new Map(),pending=new Map(),completed=new Map();let lastSweep=0;
+  const observed=new Map(),cache=new Map(),pending=new Map(),completed=new Map(),dailyFixtureSnapshots=new Map();let lastSweep=0;
   function recordCompleted(m){
     if(m.status!=='FINISHED'||!m.competition?.id||Date.now()-Date.parse(m.utcDate)>7*86400000)return;
     const score=m.score?.fullTime??m.score;
@@ -324,6 +324,11 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
         const uniqueSecondary=[...new Map(secondary.map(m=>[m.id,m])).values()];
         const matches=sortFixtures(await clockFeed.enrich(mergeFeeds(primary,uniqueSecondary)));
         for(const match of matches)recordCompleted(match);
+        if(matches.length){
+          dailyFixtureSnapshots.delete(date);
+          dailyFixtureSnapshots.set(date,{at:now,matches});
+          if(dailyFixtureSnapshots.size>8)dailyFixtureSnapshots.delete(dailyFixtureSnapshots.keys().next().value);
+        }
         return json(200,{matches,pendingCount:matches.filter(m=>m.category==='pending').length,coverageWarning,fixtureCoverage,updatedAt:new Date().toISOString()});
       }
       const secondaryMatch=u.pathname.match(/^\/api\/matches\/((?:sm|af|hl|ds)-\d+)(?:\/(rich|preview|news|head2head|ratings))?$/);
@@ -359,7 +364,31 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       if(h2h){const d=await provider('/matches/'+h2h[1]+'/head2head?limit=10',300000);return json(200,{matches:(d.matches??[]).map(normalize),aggregates:d.aggregates??null});}
       if(u.pathname==='/api/competitions')return json(200,await getLeagueDirectory());
       const comp=u.pathname.match(/^\/api\/competitions\/(\d+|[A-Z0-9]{2,5})\/(matches|scorers|teams)$/);
-      if(comp){const d=await provider('/competitions/'+comp[1]+'/'+comp[2]+(comp[2]==='matches'?'?limit=30':comp[2]==='scorers'?'?limit=20':''),300000);return json(200,comp[2]==='matches'?{matches:(d.matches??[]).map(normalize)}:d);}
+      if(comp){
+        const [,id,kind]=comp;
+        const path='/competitions/'+id+'/'+kind+(kind==='matches'?'?limit=30':kind==='scorers'?'?limit=20':'');
+        try{
+          const result=await provider(path,300000);
+          return json(200,kind==='matches'?{matches:(result.matches??[]).map(normalize)}:result);
+        }catch(error){
+          if(kind!=='matches')throw error;
+          const now=Date.now(),seen=new Map();
+          const prior=cache.get(path+'|false');
+          if(prior&&now-prior.time<900000){
+            for(const row of prior.value.matches||[])if(!live.has(row.status)||now-prior.time<120000)seen.set(String(row.id),normalize(row));
+          }
+          for(const {at,matches} of dailyFixtureSnapshots.values()){
+            if(now-at>=900000)continue;
+            for(const match of matches){
+              if(![String(match.competition?.id),match.competition?.code].includes(id))continue;
+              if(live.has(match.status)&&now-at>=120000)continue;
+              seen.set(String(match.id),match);
+            }
+          }
+          if(!seen.size)throw error;
+          return json(200,{matches:sortFixtures([...seen.values()]),coverageWarning:'Showing available fixtures while the league schedule feed is unavailable.'});
+        }
+      }
       const form=u.pathname.match(/^\/api\/teams\/(\d+)\/form$/);
       if(form){const date=u.searchParams.get('before');if(!validDate(date))return json(400,{error:'Invalid date'});const since=new Date(Date.parse(date)-90*86400000).toISOString().slice(0,10);const d=await provider('/teams/'+form[1]+'/matches?status=FINISHED&dateFrom='+since+'&dateTo='+date+'&limit=100',900000);return json(200,{matches:(d.matches??[]).filter(m=>m.status==='FINISHED'&&m.utcDate&&m.score?.fullTime?.home!=null&&m.score?.fullTime?.away!=null).sort((a,b)=>a.utcDate.localeCompare(b.utcDate)).map(normalize)});}
       const secondaryForm=u.pathname.match(/^\/api\/teams\/((?:sm|af|hl|ds)-\d+)\/form$/);
