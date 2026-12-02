@@ -132,3 +132,32 @@ test('La Liga Fixtures reuses the daily feed when the league endpoint is rate li
   assert.match(data.coverageWarning,/league schedule feed is unavailable/);
  });
 });
+
+test('Highlightly cooldown blocks repeated requests and keeps verified club profiles available',async()=>{
+ let highlightlyCalls=0;
+ const s=createServer({token:'',highlightlyKey:'hl',clockKey:'ds',sportmonksKey:'',fetcher:async url=>{
+  if(url.includes('highlightly.net')){
+   highlightlyCalls++;
+   return new Response(null,{status:429,headers:{'Retry-After':'125'}});
+  }
+  if(url.includes('datasportsapi.com')&&url.endsWith('/teams/112244')){
+   return Response.json({data:{id:112244,name:'Al-Nassr',country:{name:'Saudi Arabia'},venue:{name:'Al-Awwal Park'}}});
+  }
+  return new Response(null,{status:404});
+ }});
+ await new Promise(resolve=>s.listen(0,'127.0.0.1',resolve));
+ try{
+  const base='http://127.0.0.1:'+s.address().port;
+  const first=await fetch(base+'/api/players/hl-10');
+  assert.equal(first.status,429);
+  assert.equal(first.headers.get('retry-after'),'125');
+  const second=await fetch(base+'/api/players/hl-11');
+  assert.equal(second.status,429);
+  const club=await(await fetch(base+'/api/teams/hl-2501873')).json();
+  assert.equal(club.id,'hl-2501873');
+  assert.equal(club.linkedTeamId,'ds-112244');
+  assert.equal(club.venue,'Al-Awwal Park');
+  assert.equal((await fetch(base+'/api/teams/hl-99')).status,429);
+  assert.equal(highlightlyCalls,1);
+ }finally{await new Promise(resolve=>s.close(resolve))}
+});

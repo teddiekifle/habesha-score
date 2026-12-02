@@ -167,12 +167,19 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
   ].map(([hl,ds,name,alternateName])=>['hl-'+hl,{id:'ds-'+ds,name,alternateName,area:'Saudi Arabia'}]));
   async function secondaryClubProfile(id){
     if(id.startsWith('ds-'))return applyClubFacts(await clockFeed.leagues.team(id));
-    const original=await extras.secondaryTeam(id);
+    const verified=verifiedClubLinks.get(id);
+    let original;
+    try{original=await extras.secondaryTeam(id)}catch(error){
+      if(error.status!==429||!verified||!clockFeed.configured)throw error;
+      const alternate=await clockFeed.leagues.team(verified.id).catch(()=>null);
+      if(alternate?.id!==verified.id||clubNameKey(alternate.name)!==clubNameKey(verified.alternateName)||clubAreaKey(alternate.area?.name)!==clubAreaKey(verified.area))throw error;
+      return applyClubFacts({...alternate,id,name:verified.name,profileSource:'DataSportsAPI',linkedTeamId:verified.id});
+    }
     const basic=applyClubFacts(original);
     if(!id.startsWith('hl-')||!clockFeed.configured)return basic;
     const name=clubNameKey(original.name);
     if(!name)return basic;
-    const cached=clubLinks.get(id),verified=verifiedClubLinks.get(id);
+    const cached=clubLinks.get(id);
     let candidates=[];
     if(verified&&clubNameKey(verified.name)===name)candidates.push(verified);
     if(cached&&Date.now()-cached.at<86400000)candidates.push(cached);
@@ -456,7 +463,9 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       const bytes=await readFile(new URL(file,root));
       res.writeHead(200,{'Content-Type':types[file.split('.').pop()],'X-Habesha-App':'1','X-Habesha-Release':appRelease,'Cache-Control':file==='sw.js'?'no-store':'no-cache','Content-Length':bytes.length});
       res.end(bytes);
-    }catch(e){json(e.safePublicMessage&&[400,403,404,429,502,503].includes(e.status)?e.status:502,{error:e.safePublicMessage?e.message:'Unable to load sports data. Please retry.'})}
+    }catch(e){
+      if(!res.headersSent&&e.status===429&&Number.isSafeInteger(e.retryAfter)&&e.retryAfter>0)res.setHeader('Retry-After',String(e.retryAfter));
+      json(e.safePublicMessage&&[400,403,404,429,502,503].includes(e.status)?e.status:502,{error:e.safePublicMessage?e.message:'Unable to load sports data. Please retry.'})}
   });
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)) createServer().listen(Number(process.env.PORT||3000),'0.0.0.0',()=>console.log('Habesha Score running'));

@@ -94,12 +94,52 @@ export function factualReport(f,lang='en'){
 }
 export function createIntegrations({sportsKey,rapidKey,sportmonksKey,highlightlyKey,highlightlyMode='direct',sportsMode='direct',serperKey,routerKey,fetcher=fetch}){
   const cache=new Map(),pending=new Map(),usage=new Map(),deniedUntil=new Map(),minuteLimits=new Map();
+  let highlightlyRetryAt=0;
   const useRapid=!!rapidKey||sportsMode==='rapidapi';const activeKey=useRapid?(rapidKey||sportsKey):sportsKey;const configured={sports:!!(sportmonksKey||activeKey||highlightlyKey),highlightly:!!highlightlyKey,sportsMode:highlightlyKey?(sportmonksKey||activeKey?'multi':'highlightly'):sportmonksKey&&activeKey?'multi':sportmonksKey?'sportmonks':useRapid?'rapidapi':'direct',sportmonks:!!sportmonksKey,apiFootball:!!activeKey,news:!!serperKey,ai:!!routerKey};
   function reserve(provider,max){const day=new Date().toISOString().slice(0,10);for(const key of usage.keys())if(!key.endsWith('|'+day))usage.delete(key);const k=provider+'|'+day;const n=usage.get(k)||0;if(n>=max)throw err('Daily '+provider+' request budget reached. Try again tomorrow.',429);usage.set(k,n+1)}
   async function request(provider,key,ttl,max,url,options,optional=false){
-    const k=provider+'|'+key,hit=cache.get(k);if(hit&&Date.now()-hit.at<ttl)return hit.value;if(pending.has(k))return pending.get(k);
-    const job=(async()=>{if((deniedUntil.get(provider)||0)>Date.now())throw err(provider+' access temporarily unavailable; check token or subscription.',502);if(!minuteLimits.has(provider))minuteLimits.set(provider,createWindowLimit(provider==='API-Football'?10:provider==='OpenRouter'?10:provider==='Serper'?8:20));if(pending.size>=12||!minuteLimits.get(provider)())throw err(provider+' temporarily busy. Please retry.',429);reserve(provider,max);const r=await fetcher(url,{...options,redirect:'error',signal:AbortSignal.timeout(provider==='OpenRouter'?55000:20000)});if(!optional&&(r.status===401||r.status===403))deniedUntil.set(provider,Date.now()+300000);if(!r.ok)throw err(provider+(r.status===401||r.status===403?' rejected access ('+r.status+'). Check provider key, subscription and season access.':' service unavailable ('+r.status+').'),r.status===429?429:502);const d=await boundedJson(r,provider==='OpenRouter'?1024*1024:8*1024*1024,provider==='Highlightly');if(d.errors&&(Array.isArray(d.errors)?d.errors.length:Object.keys(d.errors).length))throw err(provider+' returned a coverage, account or quota restriction.',502);if(provider==='OpenRouter'&&!answerText(d))throw err('AI model returned no visible text.',502);if(cache.size>=500)cache.delete(cache.keys().next().value);const at=Date.now();if(provider==='Sportmonks'){for(const f of Array.isArray(d.data)?d.data:d.data?[d.data]:[])if(f&&typeof f==='object')sportmonksObservedAt.set(f,at)}cache.set(k,{at,value:d});return d})();
-    pending.set(k,job);try{return await job}finally{pending.delete(k)}
+    const cacheKey=provider+'|'+key,hit=cache.get(cacheKey);
+    if(hit&&Date.now()-hit.at<ttl)return hit.value;
+    if(pending.has(cacheKey))return pending.get(cacheKey);
+    const highlightly=provider==='Highlightly';
+    const stableMetadata=/^(?:leagues(?:[/?]|$)|teams\/\d+$|players\/\d+$)/.test(key);
+    const limited=()=>{
+      if(stableMetadata&&hit&&Date.now()-hit.at<7*86400000)return hit.value;
+      throw Object.assign(err('Highlightly is temporarily rate limited. Please try again later.',429),{
+        retryAfter:Math.max(1,Math.ceil((highlightlyRetryAt-Date.now())/1000))
+      });
+    };
+    if(highlightly&&highlightlyRetryAt>Date.now())return limited();
+    const job=(async()=>{
+      if((deniedUntil.get(provider)||0)>Date.now())throw err(provider+' access temporarily unavailable; check token or subscription.',502);
+      if(!minuteLimits.has(provider))minuteLimits.set(provider,createWindowLimit(provider==='API-Football'?10:provider==='OpenRouter'?10:provider==='Serper'?8:20));
+      if(pending.size>=12||!minuteLimits.get(provider)())throw err(provider+' temporarily busy. Please retry.',429);
+      reserve(provider,max);
+      const response=await fetcher(url,{...options,redirect:'error',signal:AbortSignal.timeout(provider==='OpenRouter'?55000:20000)});
+      if(highlightly&&response.status===429){
+        const header=response.headers.get('retry-after')?.trim();
+        const now=Date.now();
+        const delay=header&&/^\d+$/.test(header)?Number(header)*1000:header?Date.parse(header)-now:NaN;
+        const fallback=response.headers.get('x-ratelimit-requests-remaining')==='0'?900000:60000;
+        const cooldown=Number.isFinite(delay)&&delay>0?Math.min(delay,86400000):fallback;
+        highlightlyRetryAt=Math.max(highlightlyRetryAt,now+cooldown);
+        return limited();
+      }
+      if(!optional&&(response.status===401||response.status===403))deniedUntil.set(provider,Date.now()+300000);
+      if(!response.ok)throw err(provider+(response.status===401||response.status===403?' rejected access ('+response.status+'). Check provider key, subscription and season access.':' service unavailable ('+response.status+').'),response.status===429?429:502);
+      const data=await boundedJson(response,provider==='OpenRouter'?1024*1024:8*1024*1024,highlightly);
+      if(data.errors&&(Array.isArray(data.errors)?data.errors.length:Object.keys(data.errors).length))throw err(provider+' returned a coverage, account or quota restriction.',502);
+      if(provider==='OpenRouter'&&!answerText(data))throw err('AI model returned no visible text.',502);
+      if(cache.size>=500)cache.delete(cache.keys().next().value);
+      const at=Date.now();
+      if(provider==='Sportmonks'){
+        for(const item of Array.isArray(data.data)?data.data:data.data?[data.data]:[])if(item&&typeof item==='object')sportmonksObservedAt.set(item,at);
+      }
+      cache.set(cacheKey,{at,value:data});
+      return data;
+    })();
+    pending.set(cacheKey,job);
+    try{return await job}finally{pending.delete(cacheKey)}
   }
   const sports=(path,ttl)=>{if(!activeKey)throw err('Configure API_FOOTBALL_KEY (direct) or RAPIDAPI_FOOTBALL_KEY (RapidAPI) on Render.');const base=useRapid?'https://api-football-v1.p.rapidapi.com/v3/':'https://v3.football.api-sports.io/';const headers=useRapid?{'x-rapidapi-key':activeKey,'x-rapidapi-host':'api-football-v1.p.rapidapi.com'}:{'x-apisports-key':activeKey};return request('API-Football',path,ttl,80,base+path,{headers})};
   const sm=(path,ttl,optional=false)=>request('Sportmonks',path,ttl,200,'https://api.sportmonks.com/v3/football/'+path,{headers:{Authorization:sportmonksKey,Accept:'application/json'}},optional);
