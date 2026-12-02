@@ -29,7 +29,7 @@ export function hlLineups(raw,match){
   if(!t||'hl-'+t.id!==expected||!Array.isArray(t.initialLineup))return null;
   const counts=String(t.formation||'').split('-').map(Number),rows=t.initialLineup;
   if(!counts.every(x=>Number.isInteger(x)&&x>0)||counts.reduce((a,b)=>a+b,1)!==11||rows.length!==counts.length+1||rows.some((r,i)=>!Array.isArray(r)||r.length!==(i===0?1:counts[i-1])))return null;
-  const player=(p,grid)=>({name:p.name,number:p.number,shirtNumber:p.number,position:p.position,grid,providerPlayerId:int(p.id)?p.id:null,photo:p.logo||null});
+  const player=(p,grid)=>({name:p.name,number:p.number,shirtNumber:p.number,position:p.position,grid,providerPlayerId:int(p.id)?p.id:null,photo:p.logo||null,captain:p.captain===true||p.isCaptain===true});
   const xi=rows.flatMap((r,i)=>r.filter(p=>goodName(p?.name)).map((p,j)=>player(p,(i+1)+':'+(j+1))));
   if(xi.length!==11||new Set(xi.map(p=>p.shirtNumber)).size!==11)return null;
   out.lineups[side]=xi;out.formations[side]=t.formation;out.substitutes[side]=(Array.isArray(t.substitutes)?t.substitutes:[]).filter(p=>goodName(p?.name)).map(p=>player(p,null));

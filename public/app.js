@@ -217,16 +217,27 @@ function lineupPanel(m){
   const players=m.lineups?.[side]||[],counts=shapeFor(side);
   return players.length>0&&counts?.every(n=>Number.isInteger(n)&&n>0)&&counts.reduce((a,b)=>a+b,1)===players.length;
  });
+ function captainBadge(row){
+  if(row.captain!==true)return null;
+  const badge=e('span','C','captain-badge');
+  badge.title=translateText('Captain');
+  badge.setAttribute('aria-label',translateText('Captain'));
+  return badge;
+ }
  function playerLink(row,className){
   const profile=lineupPlayerReference(row,m.lineupSource||m.source);
-  if(!profile)return e('span',className==='pitch-player'?null:row.name,className);
-  const link=e('a',null,className);
-  link.href='#player/'+profile.id;
-  link.onclick=()=>{
-   if(lineupPlayerSnapshots.size>=100)lineupPlayerSnapshots.delete(lineupPlayerSnapshots.keys().next().value);
-   lineupPlayerSnapshots.set(profile.id,{profile,matchId:m.id});
-  };
-  if(className!=='pitch-player')link.append(e('span',row.name));
+  const link=e(profile?'a':'span',null,className);
+  if(profile){
+   link.href='#player/'+profile.id;
+   link.onclick=()=>{
+    if(lineupPlayerSnapshots.size>=100)lineupPlayerSnapshots.delete(lineupPlayerSnapshots.keys().next().value);
+    lineupPlayerSnapshots.set(profile.id,{profile,matchId:m.id});
+   };
+  }
+  if(className!=='pitch-player'){
+   link.append(e('span',row.name));
+   const badge=captainBadge(row);if(badge)link.append(badge);
+  }
   return link;
  }
  if(full){
@@ -241,7 +252,9 @@ function lineupPanel(m){
      const link=playerLink(player,'pitch-player');
      if(player.photo){const photo=crest(player.photo,player.name);photo.classList.add('portrait');link.append(photo)}
      else link.append(e('b',player.shirtNumber??'•'));
-     link.append(e('span',player.name));
+     const label=e('span',player.name,'pitch-player-label');
+     const badge=captainBadge(player);if(badge)label.append(badge);
+     link.append(label);
      const rating=matchRating(m,player,side);if(rating!==null)link.append(ratingBadge(rating));
      row.append(link);
     }
@@ -284,31 +297,31 @@ function playerStatisticsPanel(data,position,retry){
  const columns=keeper?[['Clean sheets','cleanSheets'],['Saves','saves']]:[['Goals','goals'],['Assists','assists']];
  if(defender)columns.push(['Clean sheets','cleanSheets']);
  const number=value=>value??'—';
+ let sections=0;
  const groups=[['Club statistics',data.club],['National-team statistics',data.national],['Other competition statistics',data.other]];
  if(data.source)panelNode.append(e('small',data.source,'provider-note'));
  if(data.historyFrom)panelNode.append(e('p','Provider history starts '+data.historyFrom,'provider-note'));
  for(const [heading,rows] of groups){
-  if(heading==='Other competition statistics'&&!rows?.length)continue;
-  panelNode.append(e('h3',heading));
   const nationals=heading==='National-team statistics'?data.nationalTeams||[]:[];
+  if(!rows?.length&&!nationals.length)continue;
+  sections++;
+  panelNode.append(e('h3',heading));
   if(nationals.length){
    panelNode.append(e('p','National-team career totals','provider-note'));
    panelNode.append(table(keeper?['Team','Appearances']:['Team','Appearances','Goals'],nationals.map(row=>keeper?[name(row.team),number(row.appearances)]:[name(row.team),number(row.appearances),number(row.goals)])));
   }
   if(rows?.length){
    panelNode.append(table(['Season','Team','Competition','Appearances',...columns.map(([label])=>label)],rows.map(row=>[row.season,name(row.team),row.competition,number(row.statistics.appearances),...columns.map(([,key])=>number(row.statistics[key]))])));
-  }else panelNode.append(e('p','No competition statistics supplied.'));
+  }
  }
- if(data.coverageWarning)panelNode.append(e('p',data.coverageWarning,'provider-note'),button('Try again',retry,'action'));
+ if(!sections)panelNode.append(e('p',data.coverageWarning||'No competition statistics supplied.','provider-note'));
+ else if(data.coverageWarning)panelNode.append(e('p',data.coverageWarning,'provider-note'));
+ if(sections&&data.coverageWarning)panelNode.append(button('Try again',retry,'action'));
  return panelNode;
 }
 async function showPlayer(id){
  const stamp=++epoch,snapshot=lineupPlayerSnapshots.get(id);
- const backButton=()=>snapshot?button('‹ Back to lineups',()=>{
-  if(location.hash.startsWith('#player/')){
-   location.hash='#match/'+snapshot.matchId+'/lineups';
-  }
- },'back'):back();
+ const backButton=()=>snapshot?button('‹ Back to lineups',()=>go('match',snapshot.matchId,'lineups'),'back'):back();
  const showProfile=(p,warning)=>{
   const h=profileHeader(p,p.nationality,'players',id),facts=panel('Player information');
   facts.append(fact('Date of birth',p.dateOfBirth),fact('Nationality',p.nationality),fact('Position',p.position),fact('Shirt number',p.shirtNumber));

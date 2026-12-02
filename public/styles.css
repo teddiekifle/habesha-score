@@ -90,3 +90,6 @@ body:not(.dark) .star.on{color:#886400}
 a.pitch-player{color:inherit;text-decoration:none;border-radius:8px;padding:4px 2px}
 a.pitch-player:hover,a.pitch-player:focus-visible{background:#ffffff22;color:#fff;outline:2px solid #f0c858;outline-offset:1px}
 .lineup-player-link{color:var(--green);font-weight:700;text-underline-offset:3px}
+
+.pitch-player-label,.lineup-player-link{display:inline-flex;align-items:center;gap:4px}
+.captain-badge{display:inline-grid;place-items:center;min-width:17px;height:17px;flex-shrink:0;padding:0 3px;border-radius:4px;background:#f0c858;color:#173c2a;font-size:10px;font-weight:800;text-decoration:none}

@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createIntegrations,findFixture,mapRich} from '../integrations.mjs';
+import {createIntegrations,findFixture,mapRich,mapSportmonks} from '../integrations.mjs';
 const match={id:10,utcDate:'2026-11-28T18:00:00Z',home:{name:'Manchester United FC'},away:{name:'Arsenal FC'},competition:{name:'Premier League'},score:{home:1,away:0}};
 const f={fixture:{id:998,date:match.utcDate},teams:{home:{id:1,name:'Manchester United'},away:{id:2,name:'Arsenal'}},statistics:[{team:{id:1},statistics:[{type:'Ball Possession',value:'60%'}]},{team:{id:2},statistics:[{type:'Ball Possession',value:'40%'}]}],lineups:[{team:{id:1},formation:'4-3-3',startXI:[{player:{id:42,name:'P',number:9,grid:'4:1'}}]}]};
 test('fixture mapping requires both names, kickoff, uniqueness',()=>{assert.equal(findFixture(match,[f]),f);assert.equal(findFixture(match,[f,f]),null);assert.equal(findFixture(match,[{...f,fixture:{date:'2026-11-29T18:00:00Z'}}]),null)});
@@ -44,4 +44,16 @@ test('Sportmonks recent form requests actual team results; excludes future, dupl
  const r=await i.secondaryForm('sm-1789','2026-09-01','2026-11-30');
  assert.deepEqual(r.matches.map(m=>m.id),['sm-1','sm-2']);
  assert.equal(r.matches[1].score.home,2);
+});
+
+
+test('Sportmonks lineup marks only the player whose match captain value is true',()=>{
+ const f={id:1,participants:[{id:1,meta:{location:'home'}},{id:2,meta:{location:'away'}}],lineups:[
+  {team_id:1,type_id:11,player_id:42,details:[{type_id:40,data:{value:1}}]},
+  {team_id:1,type_id:11,player_id:43,details:[{type_id:40,data:{value:0}}]},
+  {team_id:2,type_id:11,player_id:51,details:[{type_id:40,data:{value:true}}]}
+ ]};
+ const match=mapSportmonks(f);
+ assert.deepEqual(match.lineups.home.filter(p=>p.captain).map(p=>p.providerPlayerId),[42]);
+ assert.equal(match.lineups.away[0].captain,true);
 });

@@ -51,14 +51,14 @@ test('free shared feed stays inside the 100-request daily budget',async()=>{
 test('confirmed lineup fallback works an hour before kickoff and caches the correct fixture',async()=>{
  const upcoming={...m,status:'TIMED',category:'upcoming',live:false,utcDate:new Date(t+60*60000).toISOString()};
  const match={...row,id:42,startTime:upcoming.utcDate};
- const team=(offset)=>({formation:'4-3-3',players:Array.from({length:12},(_,i)=>({player:{id:offset+i,name:'Player '+(offset+i)},jerseyNumber:String(i+1),substitute:i===11,position:i===0?'goalkeeper':'midfielder'}))});
+ const team=(offset)=>({formation:'4-3-3',players:Array.from({length:12},(_,i)=>({player:{id:offset+i,name:'Player '+(offset+i)},jerseyNumber:String(i+1),substitute:i===11,captain:i===2,position:i===0?'goalkeeper':'midfielder'}))});
  const lineup={confirmed:true,home:team(1),away:team(21)};
  let calls=0;const feed=createLiveClockFeed({key:'private',now:()=>t,fetcher:async (url)=>{
    calls++;
    if(url.includes('/fixtures/summary?')){assert.match(url,/country=IT/);return Response.json({data:[match]})}
    assert.match(url,/fixtures\/42\/lineups$/);return Response.json({data:lineup});
  }});
- const result=await feed.lineups(upcoming);assert.equal(result.lineups.home.length,11);assert.equal(result.lineups.away.length,11);assert.equal(result.substitutes.home.length,1);assert.equal(result.formations.home,'4-3-3');assert.equal(result.lineupSource,'DataSportsAPI');
+ const result=await feed.lineups(upcoming);assert.equal(result.lineups.home.length,11);assert.equal(result.lineups.away.length,11);assert.equal(result.substitutes.home.length,1);assert.equal(result.formations.home,'4-3-3');assert.equal(result.lineupSource,'DataSportsAPI');assert.deepEqual(result.lineups.home.filter(p=>p.captain).map(p=>p.providerPlayerId),[3]);
  await feed.lineups(upcoming);assert.equal(calls,2);
  assert.equal(mapDataSportsLineups({...lineup,confirmed:false}),null);
  assert.equal(mapDataSportsLineups({...lineup,home:{players:[]}}),null);

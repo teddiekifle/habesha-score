@@ -79,21 +79,26 @@ export function createDataSportsLeagues({request,err}){
  async function linkedPlayer(profile){
   const dob=String(profile?.dateOfBirth||'');
   if(!/^\d{4}-\d{2}-\d{2}(?:T.*)?$/.test(dob))return null;
-  const names=[...new Set([profile?.name,...(profile?.nameAliases||[])].map(validPlayerQuery).filter(Boolean))].slice(0,2);
+  const names=[...new Set([profile?.name,...(profile?.nameAliases||[])].map(validPlayerQuery).filter(Boolean))];
   const aliases=new Set(names.map(personName));
+  const queries=names.filter(n=>!/^\p{L}\./u.test(n)).sort((a,b)=>b.split(' ').length-a.split(' ').length).slice(0,3);
   const candidates=new Set();
-  for(const name of names){
+  for(const name of queries){
    const result=await request('search?'+query({q:name,type:'player'}),21600000);
-   if(!Array.isArray(result?.data)||result.meta?.hasNextPage)return null;
+   if(!Array.isArray(result?.data))continue;
    for(const hit of result.data){
     if(hit.type==='player'&&hit.sport==='football'&&idOK(hit.id)&&aliases.has(personName(hit.name)))candidates.add('ds-'+hit.id);
    }
+   if(candidates.size>5)return null;
+   if(candidates.size){
+    const profiles=await Promise.all([...candidates].map(id=>player(id).catch(()=>null)));
+    if(profiles.includes(null))return null;
+    const matches=profiles.filter(p=>aliases.has(personName(p.name))&&String(p.dateOfBirth||'').slice(0,10)===dob.slice(0,10));
+    if(matches.length===1)return matches[0];
+    if(matches.length>1)return null;
+   }
   }
-  if(!candidates.size||candidates.size>3)return null;
-  const profiles=await Promise.all([...candidates].map(id=>player(id).catch(()=>null)));
-  if(profiles.includes(null))return null;
-  const matches=profiles.filter(p=>aliases.has(personName(p.name))&&String(p.dateOfBirth||'').slice(0,10)===dob.slice(0,10));
-  return matches.length===1?matches[0]:null;
+  return null;
  }
  async function playerStats(id,currentTeamId){
   const path='players/'+id.slice(3);

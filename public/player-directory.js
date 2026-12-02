@@ -8,7 +8,7 @@ export function sportmonksPlayer(p){
  if(!Number.isSafeInteger(Number(p?.id))||Number(p.id)<=0)return null;
  const name=p.display_name||p.common_name||p.name||[p.firstname,p.lastname].filter(Boolean).join(' ');
  if(typeof name!=='string'||!name.trim())return null;
- return {id:'sm-'+p.id,name,nameAliases:[p.display_name,p.common_name,p.name,p.fullname].filter(Boolean),crest:p.image_path||null,nationality:p.nationality?.name||null,position:p.position?.name||null,dateOfBirth:p.date_of_birth||null,source:'Sportmonks'};
+ return {id:'sm-'+p.id,name,nameAliases:[p.name,p.fullname,p.display_name,typeof p.display_name==='string'&&!p.display_name.includes(' ')&&p.lastname?p.display_name+' '+p.lastname:null,p.common_name].filter(Boolean),crest:p.image_path||null,nationality:p.nationality?.name||null,position:p.position?.name||null,dateOfBirth:p.date_of_birth||null,source:'Sportmonks'};
 }
 const playerPrefixes = Object.freeze({Sportmonks:'sm-',Highlightly:'hl-',DataSportsAPI:'ds-','API-Football':'af-'});
 export function lineupPlayerReference(row, source){

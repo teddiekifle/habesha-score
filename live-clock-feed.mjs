@@ -43,7 +43,7 @@ export function mapDataSportsLineups(d){
   const lineups={},formations={},substitutes={};
   for(const side of ['home','away']){
     const rows=Array.isArray(d[side]?.players)?d[side].players:[];
-    const map=p=>({name:p.player.name,shirtNumber:p.jerseyNumber??null,number:p.jerseyNumber??null,position:p.position??null,photo:p.player.image??null,providerPlayerId:p.player.id});
+    const map=p=>({name:p.player.name,shirtNumber:p.jerseyNumber??null,number:p.jerseyNumber??null,position:p.position??null,photo:p.player.image??null,providerPlayerId:p.player.id,captain:p.captain===true});
     const valid=p=>typeof p?.player?.name==='string'&&p.player.name.trim()&&Number.isInteger(p.player.id);
     lineups[side]=rows.filter(p=>p.substitute===false&&valid(p)).map(map);
     if(lineups[side].length!==11||new Set(lineups[side].map(p=>p.providerPlayerId)).size!==11)return null;

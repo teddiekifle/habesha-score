@@ -1,4 +1,4 @@
-import {validPlayerQuery} from './public/player-directory.js';
+import {personName,validPlayerQuery} from './public/player-directory.js';
 import http from 'node:http';
 import {sortFixtures} from './public/fixture-order.js';
 import {applyClubFacts} from './club-facts.mjs';
@@ -196,7 +196,28 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
   }
   async function fillProviderDetails(m,rich,view='all'){
     const jobs=[];
-    if((view==='all'||view==='lineups')&&((rich.lineups?.home?.length??0)<11||(rich.lineups?.away?.length??0)<11))jobs.push(clockFeed.lineups(m).then(d=>d?{...d}:{}));
+    const sides=['home','away'];
+    const needsLineups=sides.some(side=>(rich.lineups?.[side]?.length??0)<11);
+    const needsCaptain=view==='lineups'&&sides.some(side=>!rich.lineups?.[side]?.some(p=>p.captain));
+    if((view==='all'||view==='lineups')&&(needsLineups||needsCaptain)){
+      jobs.push(clockFeed.lineups(m).then(alternate=>{
+        if(!alternate)return {};
+        if(needsLineups)return alternate;
+        const lineups={...rich.lineups};
+        let changed=false;
+        for(const side of sides){
+          if(lineups[side].some(p=>p.captain))continue;
+          const captains=alternate.lineups[side].filter(p=>p.captain);
+          if(captains.length!==1)continue;
+          const names=new Set(alternate.lineups[side].map(p=>personName(p.name)));
+          if(names.size!==11||lineups[side].length!==11||new Set(lineups[side].map(p=>personName(p.name))).size!==11||lineups[side].some(p=>!names.has(personName(p.name))))continue;
+          const captain=personName(captains[0].name);
+          lineups[side]=lineups[side].map(p=>personName(p.name)===captain?{...p,captain:true}:p);
+          changed=true;
+        }
+        return changed?{lineups}:{};
+      }));
+    }
     if((view==='all'||view==='events')&&!rich.events?.length&&!rich.goals?.length)jobs.push(clockFeed.events(m).then(events=>events.length?{events,eventsSource:'DataSportsAPI'}:{}));
     if((view==='all'||view==='stats')&&(!Object.keys(rich.statistics?.home||{}).length||!Object.keys(rich.statistics?.away||{}).length))jobs.push(clockFeed.statistics(m).then(statistics=>statistics?{statistics,statisticsSource:'DataSportsAPI'}:{}));
     const settled=await Promise.allSettled(jobs);let added=false;

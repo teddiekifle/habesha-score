@@ -16,7 +16,7 @@ const home={id:57,name:'Arsenal FC',shortName:'Arsenal'},away={id:65,name:'Manch
 const match=(id,h,status,category)=>({id,home,away,competition:league,area:league.area,utcDate:dt(h),status,category,live:category==='live',minute:category==='live'?28:null,lastUpdated:dt(0),score:category==='upcoming'?{}:{home:2,away:1},halfTime:{home:1,away:0},venue:'Example Stadium',goals:[],lineups:{home:[],away:[]},formations:{},statistics:{home:{},away:{}}});
 const done=match(101,-5,'FINISHED','finished'),live=match(102,-0.5,'IN_PLAY','live'),next=match(103,4,'TIMED','upcoming'),pending=match(104,-3,'TIMED','pending'),matches=[next,live,pending,done];
 const player={id:9,name:'Example Player',position:'Forward',nationality:'Ethiopian'};
-const eleven=prefix=>Array.from({length:11},(_,i)=>({name:prefix+' '+(i+1),shirtNumber:i+1,position:i===0?'goalkeeper':'forward',providerPlayerId:i+(prefix==='Home Player'?101:201)}));
+const eleven=prefix=>Array.from({length:11},(_,i)=>({name:prefix+' '+(i+1),shirtNumber:i+1,position:i===0?'goalkeeper':'forward',providerPlayerId:i+(prefix==='Home Player'?101:201),captain:i===0}));
 const rich={lineupSource:'DataSportsAPI',lineups:{home:eleven('Home Player'),away:eleven('Away Player')},formations:{home:'4-3-3',away:'4-4-2'},statistics:{home:{Possession:60,Shots:12},away:{Possession:40,Shots:5}},events:[{minute:20,type:'Goal',player:'Example Player',team:'Arsenal'}]};
 const standings={standings:[{type:'TOTAL',table:[{position:1,team:home,playedGames:12,won:9,draw:2,lost:1,goalDifference:10,points:29,form:'W,W,D'}]}]};
 const articles={articles:[{title:'Example football headline',link:'https://example.com/football',source:'Example source',snippet:'Synthetic test article'}]};
@@ -73,6 +73,7 @@ try{
  for(const [tab,expected] of [['Events','Match events'],['Lineups','Starting lineups'],['Stats','Match statistics'],['H2H','Previous meetings'],['Table','Standings'],['News','Football headlines']])await check('Match tab '+tab,async()=>{await sub(p,tab);await resultText(p,expected);if(tab==='Lineups')assert.equal(await p.locator('.pitch-player').count(),22);if(tab==='Stats')await resultText(p,'Possession');if(tab==='Events')await p.locator('.event').first().waitFor()});
  await check('Lineup player opens profile, shows club and country clean sheets, and returns to the lineup',async()=>{
   await sub(p,'Lineups');
+  assert.equal(await p.locator('.pitch-player .captain-badge').count(),2);
   await p.locator('a.pitch-player[href="#player/ds-101"]').click();
   await resultText(p,'Player information');
   await resultText(p,'Club statistics');
