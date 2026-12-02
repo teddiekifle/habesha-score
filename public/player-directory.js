@@ -38,13 +38,17 @@ export function ratingPlayerReference(row,source){
 export const personName=value=>String(value??'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
 const photoUrl=value=>typeof value==='string'&&/^https:\/\//i.test(value)?value:null;
 // Exact name (including provider aliases) AND date of birth; never guess from a similar name.
-export function matchPlayerPortrait(primary,rawPlayers){
+export function matchSportmonksPlayer(primary,rawPlayers){
  const dob=primary?.dateOfBirth,full=personName(primary?.name);
  if(!full||!/^\d{4}-\d{2}-\d{2}$/.test(dob||''))return null;
  const candidates=(Array.isArray(rawPlayers)?rawPlayers:[]).filter(p=>{
-  if(p.date_of_birth!==dob||!photoUrl(p.image_path)||!Number.isSafeInteger(Number(p.id))||Number(p.id)<=0)return false;
+  if(p?.date_of_birth!==dob||!Number.isSafeInteger(Number(p.id))||Number(p.id)<=0)return false;
   return [p.name,p.display_name,p.common_name,p.fullname,[p.firstname,p.lastname].filter(Boolean).join(' ')].some(n=>personName(n)===full);
  });
  const unique=new Map(candidates.map(p=>[String(p.id),p]));if(unique.size!==1)return null;
- const player=[...unique.values()][0];return {crest:player.image_path,portraitSource:'Sportmonks'};
+ return [...unique.values()][0];
+}
+export function matchPlayerPortrait(primary,rawPlayers){
+ const player=matchSportmonksPlayer(primary,rawPlayers);
+ return photoUrl(player?.image_path)?{crest:player.image_path,portraitSource:'Sportmonks'}:null;
 }

@@ -417,14 +417,38 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       const playerRoute=u.pathname.match(/^\/api\/players\/((?:(?:sm|hl|ds|af)-)?[1-9]\d*)(?:\/(statistics))?$/);
       if(playerRoute){
         const [,id,view]=playerRoute;
-        const loadProfile=()=>id.startsWith('ds-')?clockFeed.leagues.player(id):/^\d+$/.test(id)?provider('/persons/'+id,300000):extras.secondaryPlayer(id);
-        if(view){
-          const profile=id.startsWith('ds-')?await loadProfile().catch(()=>null):clockFeed.configured?await clockFeed.leagues.linkedPlayer(await loadProfile()):null;
-          if(!profile)return json(200,{club:[],national:[],other:[],nationalTeams:[],coverageWarning:'Player statistics unavailable from the connected providers.'});
-          return json(200,await clockFeed.leagues.playerStats(profile));
-        }
+        const primaryId=/^\d+$/.test(id);
+        const loadProfile=()=>id.startsWith('ds-')?clockFeed.leagues.player(id):primaryId?provider('/persons/'+id,300000):extras.secondaryPlayer(id);
         const profile=await loadProfile();
-        return json(200,/^\d+$/.test(id)?{...profile,heightCm:playerHeightCm(profile.heightCm??profile.height),...await extras.playerPortrait(profile)}:profile);
+        const sportmonksLink=()=>id.startsWith('sm-')?Promise.resolve(profile):extras.linkedSportmonksPlayer(profile);
+        if(view){
+          const linked=id.startsWith('ds-')?profile:clockFeed.configured?await clockFeed.leagues.linkedPlayer(profile):null;
+          const official=linked?await clockFeed.leagues.playerStats(linked):null;
+          const hasStats=stats=>stats&&(stats.club?.length||stats.national?.length||stats.other?.length);
+          if(hasStats(official)&&official.club.length&&official.national.length)return json(200,official);
+          const alternative=await sportmonksLink().then(p=>p?extras.sportmonksPlayerStats(p.id):null).catch(()=>null);
+          if(hasStats(official)){
+            if(hasStats(alternative)){
+              const combined={...official};
+              for(const section of ['club','national','other'])if(!combined[section].length)combined[section]=alternative[section];
+              if(combined.club!==official.club||combined.national!==official.national||combined.other!==official.other)combined.source='DataSportsAPI · Sportmonks';
+              return json(200,combined);
+            }
+            return json(200,official);
+          }
+          if(hasStats(alternative))return json(200,{...alternative,nationalTeams:official?.nationalTeams||[]});
+          return json(200,official||{club:[],national:[],other:[],nationalTeams:[],coverageWarning:'Player statistics unavailable from the connected providers.'});
+        }
+        if(!primaryId)return json(200,profile);
+        const linked=await sportmonksLink();
+        const more=linked?await extras.secondaryPlayer(linked.id).catch(()=>linked):null;
+        const team=profile.currentTeam;
+        const isCountry=team?.type==='national'||(personName(team?.name)&&personName(team.name)===personName(profile.nationality));
+        const crest=profile.crest||more?.crest;
+        return json(200,{...profile,crest,heightCm:playerHeightCm(profile.heightCm??profile.height)??more?.heightCm??null,
+          ...(crest&&!profile.crest?{portraitSource:'Sportmonks'}:{}),
+          currentTeam:more?.currentTeam||(isCountry?null:team),nationalTeam:more?.nationalTeam||(isCountry?team:null),
+          shirtNumber:more?.shirtNumber??(isCountry?null:profile.shirtNumber)});
       }
       const files={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/match-clock.js':'match-clock.js','/wall-clock.js':'wall-clock.js','/fixture-order.js':'fixture-order.js','/i18n.js':'i18n.js','/chance-signal.js':'chance-signal.js','/table.js':'table.js','/player-ratings.js':'player-ratings.js','/player-directory.js':'player-directory.js','/club-colors.js':'club-colors.js','/icon.svg':'icon.svg','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js'};
       const file=Object.hasOwn(files,u.pathname)?files[u.pathname]:null; if(!file)return json(404,{error:'Not found'});

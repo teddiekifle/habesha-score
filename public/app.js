@@ -334,7 +334,8 @@ async function showPlayer(id){
   for(const [label,value] of fields){
    if(value!=null&&value!=='')facts.append(fact(label,value));
   }
-  if(p.currentTeam)facts.append(e('h3','Current team'),p.currentTeam.id?teamButton(p.currentTeam):e('p',name(p.currentTeam)));
+  if(p.currentTeam)facts.append(e('h3','Current club'),p.currentTeam.id?teamButton(p.currentTeam):e('p',name(p.currentTeam)));
+  if(p.nationalTeam)facts.append(e('h3','National team'),p.nationalTeam.id?teamButton(p.nationalTeam):e('p',name(p.nationalTeam)));
   if(warning)facts.append(e('p',warning,'provider-note'),button('Try again',()=>showPlayer(id),'action'));
   setRoot(backButton(),h,...(facts.children.length>1?[facts]:[]));
  };

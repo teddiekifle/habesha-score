@@ -1,5 +1,5 @@
 import {createHighlightly} from './highlightly.mjs';
-import {validPlayerQuery,sportmonksPlayer,matchPlayerPortrait,playerHeightCm} from './public/player-directory.js';
+import {validPlayerQuery,sportmonksPlayer,matchSportmonksPlayer,playerHeightCm} from './public/player-directory.js';
 import {sportmonksRatings,apiFootballRatings,ratingPhase,retainRatingSnapshot} from './ratings.mjs';
 import {chanceCounters,observeChance,CHANCE_POLL} from './public/chance-signal.js';
 import {createHash} from 'node:crypto';
@@ -181,17 +181,56 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,highlightly
     const d=await sm('players/search/'+encodeURIComponent(value)+'?include=nationality;position&per_page=20',3600000,true);
     return {players:(Array.isArray(d.data)?d.data:[]).map(sportmonksPlayer).filter(Boolean),available:true,source:'Sportmonks',partial:!!d.pagination?.has_more};
   }
-  async function playerPortrait(primary){
-    if(primary?.crest&&/^https:\/\//.test(primary.crest))return {};
-    if(!sportmonksKey||!primary?.dateOfBirth)return {};
-    const full=validPlayerQuery(primary.name);if(!full)return {};
+  async function linkedSportmonksPlayer(primary){
+    if(!sportmonksKey||!primary?.dateOfBirth)return null;
+    const full=validPlayerQuery(primary.name);
+    if(!full)return null;
     const queries=[...new Set([full,full.split(' ').at(-1)])].filter(validPlayerQuery);
     for(const query of queries){
-      try{const d=await sm('players/search/'+encodeURIComponent(query)+'?include=nationality;position&per_page=20',86400000,true);
-        const matched=matchPlayerPortrait(primary,d.data);if(matched)return matched;
-      }catch{return {}}
+      try{
+        const d=await sm('players/search/'+encodeURIComponent(query)+'?include=nationality;position&per_page=20',86400000,true);
+        const raw=matchSportmonksPlayer(primary,d.data);
+        if(raw)return sportmonksPlayer(raw);
+      }catch{}
     }
-    return {};
+    return null;
+  }
+  function sportmonksPlayerTeams(raw){
+    const today=new Date().toISOString().slice(0,10);
+    const active=(Array.isArray(raw.teams)?raw.teams:[]).filter(r=>r.team?.name&&Number.isSafeInteger(r.team.id)&&r.team.id===r.team_id&&
+      typeof r.start==='string'&&r.start.slice(0,10)<=today&&(!r.end||r.end.slice(0,10)>=today));
+    const distinct=type=>[...new Map(active.filter(r=>r.team.type===type).map(r=>[r.team.id,r])).values()];
+    const clubs=distinct('domestic'),countries=distinct('national');
+    return {
+      currentTeam:clubs.length===1?smTeam(clubs[0].team):null,
+      nationalTeam:countries.length===1?smTeam(countries[0].team):null,
+      shirtNumber:clubs.length===1?clubs[0].jersey_number??null:null
+    };
+  }
+  async function sportmonksPlayerStats(id){
+    if(!sportmonksKey||!/^sm-[1-9]\d*$/.test(id))return null;
+    const path='players/'+id.slice(3)+'?include=statistics.details;statistics.team;statistics.season.league&filters=playerStatisticDetailTypes:52,57,79,194,321';
+    const {data}=await sm(path,1800000,true);
+    if('sm-'+data?.id!==id||!Array.isArray(data.statistics))return null;
+    const types={52:'goals',57:'saves',79:'assists',194:'cleanSheets',321:'appearances'};
+    const groups={club:[],national:[],other:[]},seen=new Set();
+    for(const row of data.statistics){
+      if(row.player_id!==data.id||row.team?.id!==row.team_id||row.season?.id!==row.season_id)continue;
+      const season=row.season?.name,competition=row.season?.league?.name;
+      if(!row.team?.name||!season||!competition)continue;
+      const key=row.team_id+'|'+row.season_id;
+      if(seen.has(key))continue;
+      const statistics={};
+      for(const detail of row.details||[]){
+        const field=types[detail.type_id],total=detail.value?.total;
+        if(field&&Number.isSafeInteger(total)&&total>=0)statistics[field]=total;
+      }
+      if(!Object.keys(statistics).length)continue;
+      seen.add(key);
+      const section=row.team.type==='national'?'national':row.team.type==='domestic'?'club':'other';
+      groups[section].push({team:smTeam(row.team),season,competition,statistics});
+    }
+    return {...groups,nationalTeams:[],source:'Sportmonks'};
   }
   async function secondaryPlayer(id){if(id.startsWith('hl-')&&highlightlyKey)return hl.player(id);
     if(id.startsWith('af-')&&activeKey){
@@ -200,9 +239,12 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,highlightly
       if(p?.name)return {id,name:p.name,crest:p.photo,position:p.position,nationality:p.nationality,dateOfBirth:p.birth?.date,heightCm:playerHeightCm(p.height),source:'API-Football'};
     }
     if(!sportmonksKey||!/^sm-\d+$/.test(id))throw err('Player profile unavailable',404);
-    const d=await sm('players/'+id.slice(3)+'?include=nationality;position',300000,true),player=sportmonksPlayer(d.data);
+    let d;
+    try{d=await sm('players/'+id.slice(3)+'?include=nationality;position;teams.team',300000,true)}
+    catch{d=await sm('players/'+id.slice(3)+'?include=nationality;position',300000,true)}
+    const player=sportmonksPlayer(d.data);
     if(!player||player.id!==id)throw err('Player profile unavailable',404);
-    return player;
+    return {...player,...sportmonksPlayerTeams(d.data)};
   }
   async function secondaryForm(id,since,before){if(id.startsWith('hl-')&&highlightlyKey)return hl.form(id,since,before);
     let rows=[];
@@ -335,5 +377,5 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,highlightly
     }
   }
   function invalidateCompetition(id){if(id.startsWith('sm-')){for(const k of cache.keys())if(k.startsWith('Sportmonks|standings/seasons/')||k.startsWith('Sportmonks|fixtures/seasons/'))cache.delete(k)}else if(id.startsWith('af-')){for(const k of cache.keys())if(k.startsWith('API-Football|standings?league='+id.slice(3)+'&')||k.startsWith('API-Football|fixtures?league='+id.slice(3)+'&'))cache.delete(k)}}
-  return {configured,details,playerRatings,searchPlayers,playerPortrait,secondaryPlayer,news,preview,liveChances,secondaryLeagues,secondaryMatches,secondaryDetail,secondaryCompetition,secondaryTeam,secondaryForm,secondaryH2h:hl.h2h,invalidateCompetition};
+  return {configured,details,playerRatings,searchPlayers,linkedSportmonksPlayer,sportmonksPlayerStats,secondaryPlayer,news,preview,liveChances,secondaryLeagues,secondaryMatches,secondaryDetail,secondaryCompetition,secondaryTeam,secondaryForm,secondaryH2h:hl.h2h,invalidateCompetition};
 }

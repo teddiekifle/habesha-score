@@ -95,3 +95,38 @@ test('provider heights normalize centimeters and explicit meter formats',()=>{
  for(const value of [null,'Unknown','1.93',0,999,'193px'])assert.equal(playerHeightCm(value),null);
  assert.equal(sportmonksPlayer({id:1,name:'Player',height:193}).heightCm,193);
 });
+
+test('a national-team player record gains a verified club, height, and cross-league stats fallback',async()=>{
+ const primary={id:3641,name:'Example Keeper',dateOfBirth:'1992-05-11',nationality:'Belgium',shirtNumber:1,currentTeam:{id:805,name:'Belgium'}};
+ const club={id:20,name:'Example Spanish Club',type:'domestic'};
+ const country={id:21,name:'Belgium',type:'national'};
+ const retired={id:22,name:'Example English Club',type:'domestic'};
+ const sm={id:1314,name:primary.name,date_of_birth:primary.dateOfBirth,height:199,nationality:{name:'Belgium'}};
+ const row=(team,id,competition,count)=>({team_id:team.id,team,player_id:sm.id,season_id:id,season:{id,name:'2026/27',league:{name:competition}},details:[{type_id:194,value:{total:count}},{type_id:321,value:{total:8}}]});
+ const server=createServer({token:'primary',sportmonksKey:'secondary',clockKey:'',fetcher:async url=>{
+  const u=new URL(url),includes=u.searchParams.get('include')||'';
+  if(u.hostname==='api.football-data.org')return Response.json(primary);
+  if(u.pathname.includes('/search/'))return Response.json({data:[sm]});
+  if(includes.includes('statistics.details'))return Response.json({data:{...sm,statistics:[
+   row(club,31,'La Liga',4),row(retired,32,'Premier League',5),row(country,33,'Nations League',0)
+  ]}});
+  return Response.json({data:{...sm,teams:[
+   {team_id:club.id,team:club,start:'2018-08-01',end:null,jersey_number:13},
+   {team_id:country.id,team:country,start:'2011-10-01',end:null},
+   {team_id:retired.id,team:retired,start:'2014-08-01',end:'2018-08-01'}
+  ]}});
+ }});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ try{
+  const origin='http://127.0.0.1:'+server.address().port+'/api/players/3641';
+  const profile=await (await fetch(origin)).json();
+  assert.equal(profile.currentTeam.id,'sm-20');
+  assert.equal(profile.nationalTeam.name,'Belgium');
+  assert.equal(profile.heightCm,199);
+  assert.equal(profile.shirtNumber,13);
+  const stats=await (await fetch(origin+'/statistics')).json();
+  assert.equal(stats.source,'Sportmonks');
+  assert.deepEqual(stats.club.map(r=>r.competition),['La Liga','Premier League']);
+  assert.equal(stats.national[0].statistics.cleanSheets,0);
+ }finally{await new Promise(resolve=>server.close(resolve))}
+});
