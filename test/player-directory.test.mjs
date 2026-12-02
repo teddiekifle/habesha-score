@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {validPlayerQuery,sportmonksPlayer,ratingPlayerReference} from '../public/player-directory.js';
+import {validPlayerQuery,sportmonksPlayer,ratingPlayerReference,playerHeightCm} from '../public/player-directory.js';
 import {createServer} from '../server.mjs';
 test('player finder accepts real international names and validates query bounds',()=>{
  assert.equal(validPlayerQuery('  Erling   Haaland  '),'Erling Haaland');assert.equal(validPlayerQuery('Jurriën Timber'),'Jurriën Timber');assert.equal(validPlayerQuery('አቤል ያለው'),'አቤል ያለው');assert.equal(validPlayerQuery('A'),null);assert.equal(validPlayerQuery('..'),null);assert.equal(validPlayerQuery('a'.repeat(61)),null);
@@ -58,7 +58,7 @@ test('player profile statistics split club and country, preserve zero and omit m
    row(team,league,{goals:0,assists:2,appearances:10}),row(team,league,{goals:0,assists:2},'home'),
    row(country,cup,{cleanSheets:3,saves:12,appearances:4})],meta:{historyFrom:'2025-01-01'}});
   if(path.endsWith('/national-team'))return Response.json({data:[{team:country,appearances:4,goals:0}]});
-  if(path.endsWith('/42'))return Response.json({data:{id:42,name:'Example Player',position:'goalkeeper',country:{name:country.name},team}});
+  if(path.endsWith('/42'))return Response.json({data:{id:42,name:'Example Player',position:'goalkeeper',heightCm:193,country:{name:country.name},team}});
   return new Response(null,{status:404});
  }});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -66,6 +66,7 @@ test('player profile statistics split club and country, preserve zero and omit m
   const origin='http://127.0.0.1:'+server.address().port;
   const profile=await (await fetch(origin+'/api/players/ds-42')).json();
   assert.equal(profile.currentTeam.id,'ds-80');
+  assert.equal(profile.heightCm,193);
   const result=await (await fetch(origin+'/api/players/ds-42/statistics')).json();
   assert.equal(result.club.length,1);
   assert.equal(result.club[0].statistics.goals,0);
@@ -87,4 +88,10 @@ test('country competition stats survive a separate national-team endpoint outage
  assert.equal(stats.national[0].statistics.cleanSheets,4);
  assert.deepEqual(stats.club,[]);
  assert.ok(stats.coverageWarning);
+});
+
+test('provider heights normalize centimeters and explicit meter formats',()=>{
+ for(const value of [193,'193','193 cm','1.93 m','1,93 m'])assert.equal(playerHeightCm(value),193);
+ for(const value of [null,'Unknown','1.93',0,999,'193px'])assert.equal(playerHeightCm(value),null);
+ assert.equal(sportmonksPlayer({id:1,name:'Player',height:193}).heightCm,193);
 });

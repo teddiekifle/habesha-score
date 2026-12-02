@@ -4,11 +4,20 @@ export function validPlayerQuery(value){
  const query=value.trim().replace(/\s+/g,' ');
  return (query.match(/\p{L}/gu)||[]).length>=2&&query.length<=60&&/^[\p{L}\p{M}'’ .-]+$/u.test(query)?query:null;
 }
+export function playerHeightCm(value){
+ if(typeof value!=='number'&&typeof value!=='string')return null;
+ const match=String(value).trim().match(/^(\d{1,3}(?:[.,]\d{1,2})?)\s*(cm|m)?$/i);
+ if(!match)return null;
+ const number=Number(match[1].replace(',','.'));
+ const cm=Math.round(number*(match[2]?.toLowerCase()==='m'?100:1));
+ return cm>=100&&cm<=250?cm:null;
+}
+
 export function sportmonksPlayer(p){
  if(!Number.isSafeInteger(Number(p?.id))||Number(p.id)<=0)return null;
  const name=p.display_name||p.common_name||p.name||[p.firstname,p.lastname].filter(Boolean).join(' ');
  if(typeof name!=='string'||!name.trim())return null;
- return {id:'sm-'+p.id,name,nameAliases:[p.name,p.fullname,p.display_name,typeof p.display_name==='string'&&!p.display_name.includes(' ')&&p.lastname?p.display_name+' '+p.lastname:null,p.common_name].filter(Boolean),crest:p.image_path||null,nationality:p.nationality?.name||null,position:p.position?.name||null,dateOfBirth:p.date_of_birth||null,source:'Sportmonks'};
+ return {id:'sm-'+p.id,name,nameAliases:[p.name,p.fullname,p.display_name,typeof p.display_name==='string'&&!p.display_name.includes(' ')&&p.lastname?p.display_name+' '+p.lastname:null,p.common_name].filter(Boolean),crest:p.image_path||null,nationality:p.nationality?.name||null,position:p.position?.name||null,dateOfBirth:p.date_of_birth||null,heightCm:playerHeightCm(p.height),source:'Sportmonks'};
 }
 const playerPrefixes = Object.freeze({Sportmonks:'sm-',Highlightly:'hl-',DataSportsAPI:'ds-','API-Football':'af-'});
 export function lineupPlayerReference(row, source){

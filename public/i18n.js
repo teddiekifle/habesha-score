@@ -1,6 +1,6 @@
 // Interface copy is localized without altering provider identifiers, scores, names or route keys.
 const am = Object.freeze({
- 'Captain':'አምበል',
+ 'Captain':'አምበል','Height':'ቁመት',
  '‹ Back to lineups':'‹ ወደ አሰላለፍ ተመለስ','Player statistics':'የተጫዋች ስታቲስቲክስ','Club statistics':'የክለብ ስታቲስቲክስ','National-team statistics':'የብሔራዊ ቡድን ስታቲስቲክስ','Other competition statistics':'የሌሎች ውድድሮች ስታቲስቲክስ','National-team career totals':'ጠቅላላ የብሔራዊ ቡድን ስታቲስቲክስ','Appearances':'የተጫወተባቸው ጨዋታዎች','Assists':'የጎል ኳስ አቀባበሎች','Clean sheets':'ጎል ያልተቆጠረባቸው ጨዋታዎች','Season':'የውድድር ዘመን','No competition statistics supplied.':'የውድድር ስታቲስቲክስ አልቀረበም።',
 
  'Yellow':'ቢጫ','Blue':'ሰማያዊ','Green':'አረንጓዴ','White':'ነጭ','Black':'ጥቁር','Red':'ቀይ','Orange':'ብርቱካናማ','Gold':'ወርቃማ','Gray':'ግራጫ','Grey':'ግራጫ','Turquoise':'ውሃ ሰማያዊ','Cyan':'ፈዛዛ ሰማያዊ','Navy':'ጥቁር ሰማያዊ','Purple':'ሐምራዊ','Pink':'ሮዝ','Brown':'ቡናማ','Maroon':'ጥቁር ቀይ','Silver':'ብርማ',

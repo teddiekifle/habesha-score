@@ -1,4 +1,4 @@
-import {personName,validPlayerQuery} from './public/player-directory.js';
+import {personName,playerHeightCm,validPlayerQuery} from './public/player-directory.js';
 // DataSportsAPI league directory and profiles, using the existing shared request budget.
 const idOK=n=>Number.isSafeInteger(n)&&n>0;
 const rows=r=>Array.isArray(r?.data)?r.data:[];
@@ -15,7 +15,7 @@ export function dsLeague(l){
  return {id:'ds-'+l.id,name,emblem:l.image||null,area:{name:area},source:'DataSportsAPI'};
 }
 export function dsTeam(t){return idOK(t?.id)&&nameOK(t.name)?{id:'ds-'+t.id,name:t.name,shortName:t.shortName||t.name,crest:t.image||null}:null}
-export function dsPlayer(p){return idOK(p?.id)&&nameOK(p.name)?{id:'ds-'+p.id,name:p.name,crest:p.image||null,position:p.position||null,nationality:p.country?.name||null,dateOfBirth:p.dateOfBirth||null,shirtNumber:p.jerseyNumber??null,currentTeam:dsTeam(p.team),source:'DataSportsAPI'}:null}
+export function dsPlayer(p){return idOK(p?.id)&&nameOK(p.name)?{id:'ds-'+p.id,name:p.name,crest:p.image||null,position:p.position||null,nationality:p.country?.name||null,dateOfBirth:p.dateOfBirth||null,heightCm:playerHeightCm(p.heightCm),shirtNumber:p.jerseyNumber??null,currentTeam:dsTeam(p.team),source:'DataSportsAPI'}:null}
 export function dsMatch(f){
  const home=dsTeam(f?.home),away=dsTeam(f?.away),competition=dsLeague(f?.league);
  if(!idOK(f?.id)||f.sport!=='football'||!home||!away||!competition||!Number.isFinite(Date.parse(f.startTime)))return null;

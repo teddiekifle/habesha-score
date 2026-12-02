@@ -1,4 +1,4 @@
-import {personName,validPlayerQuery} from './public/player-directory.js';
+import {personName,playerHeightCm,validPlayerQuery} from './public/player-directory.js';
 import http from 'node:http';
 import {sortFixtures} from './public/fixture-order.js';
 import {applyClubFacts} from './club-facts.mjs';
@@ -365,7 +365,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
           return json(200,await clockFeed.leagues.playerStats(profile));
         }
         const profile=await loadProfile();
-        return json(200,/^\d+$/.test(id)?{...profile,...await extras.playerPortrait(profile)}:profile);
+        return json(200,/^\d+$/.test(id)?{...profile,heightCm:playerHeightCm(profile.heightCm??profile.height),...await extras.playerPortrait(profile)}:profile);
       }
       const files={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/match-clock.js':'match-clock.js','/wall-clock.js':'wall-clock.js','/fixture-order.js':'fixture-order.js','/i18n.js':'i18n.js','/chance-signal.js':'chance-signal.js','/table.js':'table.js','/player-ratings.js':'player-ratings.js','/player-directory.js':'player-directory.js','/club-colors.js':'club-colors.js','/icon.svg':'icon.svg','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js'};
       const file=Object.hasOwn(files,u.pathname)?files[u.pathname]:null; if(!file)return json(404,{error:'Not found'});

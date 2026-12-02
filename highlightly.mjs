@@ -1,3 +1,5 @@
+import {playerHeightCm} from './public/player-directory.js';
+
 // Highlightly adapter: provider-scoped IDs, strict fixture identity, quota-aware shared requests.
 const int=n=>Number.isSafeInteger(n)&&n>0;
 const list=x=>Array.isArray(x)?x:Array.isArray(x?.data)?x.data:[];
@@ -39,7 +41,8 @@ export function hlLineups(raw,match){
 function hlPlayer(p){
  if(!int(p?.id)||!goodName(p.name))return null;
  const profile=p.profile||{};
- return {id:'hl-'+p.id,name:p.fullName||p.name,nameAliases:[p.name,p.fullName].filter(Boolean),crest:p.logo||null,source:'Highlightly',position:profile.position?.main||null,dateOfBirth:profile.birthDate||null,nationality:profile.citizenship||null,currentTeam:profile.club?.current?{name:profile.club.current}:null};
+ const birth=Date.parse(profile.birthDate);
+ return {id:'hl-'+p.id,name:p.fullName||p.name,nameAliases:[p.name,p.fullName].filter(Boolean),crest:p.logo||null,source:'Highlightly',position:profile.position?.main||null,dateOfBirth:Number.isFinite(birth)?new Date(birth).toISOString().slice(0,10):null,heightCm:playerHeightCm(profile.height),nationality:profile.citizenship||null,currentTeam:profile.club?.current?{name:profile.club.current}:null};
 }
 export function hlRatings(raw,m){
  const rows=list(raw),ratings=[];

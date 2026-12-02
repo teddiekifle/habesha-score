@@ -324,17 +324,21 @@ async function showPlayer(id){
  const backButton=()=>snapshot?button('‹ Back to lineups',()=>go('match',snapshot.matchId,'lineups'),'back'):back();
  const showProfile=(p,warning)=>{
   const h=profileHeader(p,p.nationality,'players',id),facts=panel('Player information');
-  facts.append(fact('Date of birth',p.dateOfBirth),fact('Nationality',p.nationality),fact('Position',p.position),fact('Shirt number',p.shirtNumber));
+  const fields=[['Date of birth',p.dateOfBirth],['Nationality',p.nationality],['Position',p.position],['Shirt number',p.shirtNumber]];
+  if(p.heightCm)fields.push(['Height',p.heightCm+' cm']);
+  for(const [label,value] of fields){
+   if(value!=null&&value!=='')facts.append(fact(label,value));
+  }
   if(p.currentTeam)facts.append(e('h3','Current team'),p.currentTeam.id?teamButton(p.currentTeam):e('p',name(p.currentTeam)));
   if(warning)facts.append(e('p',warning,'provider-note'),button('Try again',()=>showPlayer(id),'action'));
-  setRoot(backButton(),h,facts);
+  setRoot(backButton(),h,...(facts.children.length>1?[facts]:[]));
  };
  if(snapshot)showProfile(snapshot.profile);
  else setRoot(backButton(),empty('Loading player…','Fetching player profile.'));
  let profile;
  try{
   const p=await api('/api/players/'+id,300000);if(stamp!==epoch)return;
-  profile={...snapshot?.profile,...p,crest:p.crest||snapshot?.profile?.crest,position:p.position||snapshot?.profile?.position,shirtNumber:p.shirtNumber??snapshot?.profile?.shirtNumber};
+  profile={...snapshot?.profile,...p,crest:p.crest||snapshot?.profile?.crest,position:p.position||snapshot?.profile?.position,shirtNumber:p.shirtNumber??snapshot?.profile?.shirtNumber,heightCm:p.heightCm??snapshot?.profile?.heightCm};
   showProfile(profile);
  }catch(error){
   if(stamp!==epoch)return;

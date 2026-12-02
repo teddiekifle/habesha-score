@@ -1,5 +1,5 @@
 import {createHighlightly} from './highlightly.mjs';
-import {validPlayerQuery,sportmonksPlayer,matchPlayerPortrait} from './public/player-directory.js';
+import {validPlayerQuery,sportmonksPlayer,matchPlayerPortrait,playerHeightCm} from './public/player-directory.js';
 import {sportmonksRatings,apiFootballRatings,ratingPhase,retainRatingSnapshot} from './ratings.mjs';
 import {chanceCounters,observeChance,CHANCE_POLL} from './public/chance-signal.js';
 import {createHash} from 'node:crypto';
@@ -33,7 +33,7 @@ export function mapSportmonks(f){
   const candidate=sportmonksCandidate(f),home=candidate.teams.home?.id,away=candidate.teams.away?.id;
   const stats=id=>Object.fromEntries((f.statistics||[]).filter(x=>x.participant_id===id&&x.data?.value!=null&&x.type?.name).map(x=>[x.type.name,x.data.value]));
   const formation=id=>(f.formations||[]).find(x=>x.participant_id===id)?.formation;
-  const players=(id,type)=>(f.lineups||[]).filter(x=>x.team_id===id&&x.type_id===type).sort((a,b)=>(a.formation_position??99)-(b.formation_position??99)).map(x=>({name:x.player_name||x.player?.display_name||x.player?.name,shirtNumber:x.jersey_number,position:x.position?.name,grid:x.formation_field,photo:x.player?.image_path,providerPlayerId:x.player_id,number:x.jersey_number,captain:x.captain===true||(x.details||[]).some(d=>d.type_id===40&&[true,1,"1"].includes(d.data?.value))}));
+  const players=(id,type)=>(f.lineups||[]).filter(x=>x.team_id===id&&x.type_id===type).sort((a,b)=>(a.formation_position??99)-(b.formation_position??99)).map(x=>({name:x.player_name||x.player?.display_name||x.player?.name,shirtNumber:x.jersey_number,position:x.position?.name,grid:x.formation_field,heightCm:playerHeightCm(x.player?.height),photo:x.player?.image_path,providerPlayerId:x.player_id,number:x.jersey_number,captain:x.captain===true||(x.details||[]).some(d=>d.type_id===40&&[true,1,"1"].includes(d.data?.value))}));
   const period=(f.periods||[]).find(p=>p.ticking===true&&p.ended==null&&p.has_timer!==false&&Number.isInteger(p.minutes));
   const ticking=!!period&&Number.isInteger(period.seconds)&&period.seconds>=0&&period.seconds<60;
   const end=period&&Number.isInteger(period.counts_from)&&Number.isInteger(period.period_length)&&period.period_length>0?period.counts_from+period.period_length:null;
@@ -165,7 +165,7 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,highlightly
     if(id.startsWith('af-')&&activeKey){
       const d=await sports('players/profiles?player='+id.slice(3),86400000);
       const p=d.response?.find(row=>'af-'+row.player?.id===id)?.player;
-      if(p?.name)return {id,name:p.name,crest:p.photo,position:p.position,nationality:p.nationality,dateOfBirth:p.birth?.date,source:'API-Football'};
+      if(p?.name)return {id,name:p.name,crest:p.photo,position:p.position,nationality:p.nationality,dateOfBirth:p.birth?.date,heightCm:playerHeightCm(p.height),source:'API-Football'};
     }
     if(!sportmonksKey||!/^sm-\d+$/.test(id))throw err('Player profile unavailable',404);
     const d=await sm('players/'+id.slice(3)+'?include=nationality;position',300000,true),player=sportmonksPlayer(d.data);
