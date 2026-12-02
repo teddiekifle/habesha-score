@@ -1,5 +1,6 @@
 // Interface copy is localized without altering provider identifiers, scores, names or route keys.
 const am = Object.freeze({
+ 'Only basic club information is available while the providers recover.':'አቅራቢዎቹ እስኪመለሱ ድረስ መሠረታዊ የክለብ መረጃ ብቻ ይታያል።',
  'Highlightly is temporarily rate limited. Please try again later.':'የ Highlightly የጥያቄ ገደብ ለጊዜው ደርሷል። እባክዎ ቆይተው ይሞክሩ።',
  'Current club':'የአሁኑ ክለብ','National team':'ብሔራዊ ቡድን',
  'La Liga':'ላ ሊጋ','Some fixture feeds are incomplete. Available matches are shown.':'የአንዳንድ አቅራቢዎች መረጃ አልተሟላም። የተገኙ ጨዋታዎች ታይተዋል።','Retry fixtures':'ጨዋታዎችን እንደገና ጫን','Showing available fixtures while the league schedule feed is unavailable.':'የሊጉ መርሐግብር ለጊዜው አልተገኘም። የተገኙ ጨዋታዎች ታይተዋል።',

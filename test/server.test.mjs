@@ -157,6 +157,11 @@ test('Highlightly cooldown blocks repeated requests and keeps verified club prof
   assert.equal(club.id,'hl-2501873');
   assert.equal(club.linkedTeamId,'ds-112244');
   assert.equal(club.venue,'Al-Awwal Park');
+  const fallback=await(await fetch(base+'/api/teams/hl-2495916')).json();
+  assert.equal(fallback.name,'Al-Hilal Saudi');
+  assert.equal(fallback.area.name,'Saudi Arabia');
+  assert.match(fallback.coverageWarning,/Only basic club information/);
+  assert.equal(fallback.venue,undefined);
   assert.equal((await fetch(base+'/api/teams/hl-99')).status,429);
   assert.equal(highlightlyCalls,1);
  }finally{await new Promise(resolve=>s.close(resolve))}

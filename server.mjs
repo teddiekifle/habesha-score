@@ -170,10 +170,13 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
     const verified=verifiedClubLinks.get(id);
     let original;
     try{original=await extras.secondaryTeam(id)}catch(error){
-      if(error.status!==429||!verified||!clockFeed.configured)throw error;
-      const alternate=await clockFeed.leagues.team(verified.id).catch(()=>null);
-      if(alternate?.id!==verified.id||clubNameKey(alternate.name)!==clubNameKey(verified.alternateName)||clubAreaKey(alternate.area?.name)!==clubAreaKey(verified.area))throw error;
-      return applyClubFacts({...alternate,id,name:verified.name,profileSource:'DataSportsAPI',linkedTeamId:verified.id});
+      if(error.status!==429||!verified)throw error;
+      const alternate=clockFeed.configured?await clockFeed.leagues.team(verified.id).catch(()=>null):null;
+      if(alternate?.id===verified.id&&clubNameKey(alternate.name)===clubNameKey(verified.alternateName)&&clubAreaKey(alternate.area?.name)===clubAreaKey(verified.area)){
+        return applyClubFacts({...alternate,id,name:verified.name,profileSource:'DataSportsAPI',linkedTeamId:verified.id});
+      }
+      return {id,name:verified.name,shortName:verified.name,area:{name:verified.area},
+        coverageWarning:'Only basic club information is available while the providers recover.'};
     }
     const basic=applyClubFacts(original);
     if(!id.startsWith('hl-')||!clockFeed.configured)return basic;
