@@ -36,7 +36,12 @@ export function createDataSportsLeagues({request,err}){
   const results=await Promise.allSettled(targets.map(country=>request('fixtures?'+query({date,sport:'football',country,tz:'Africa/Addis_Ababa'}),3600000)));
   const good=results.filter(r=>r.status==='fulfilled'&&Array.isArray(r.value?.data));
   const matches=[...new Map(good.flatMap(r=>rows(r.value)).map(dsMatch).filter(Boolean).map(m=>[m.id,m])).values()];
-  return {matches,partial:good.length!==results.length};
+  const sources=results.map((r,i)=>{
+   const data=r.status==='fulfilled'?r.value:null;
+   const status=!Array.isArray(data?.data)?'unavailable':data.meta?.complete===false||data.meta?.hasNextPage||data.meta?.nextCursor?'partial':'complete';
+   return {provider:'DataSportsAPI',country:targets[i],date,status,count:rows(data).length};
+  });
+  return {matches,partial:sources.some(x=>x.status!=='complete'),sources};
  }
  async function season(id){
   const d=await request('leagues/'+id+'/seasons',43200000),year=new Date().getUTCFullYear(),s=rows(d).find(x=>idOK(x.id)&&(!Number.isInteger(x.startYear)||x.startYear<=year));

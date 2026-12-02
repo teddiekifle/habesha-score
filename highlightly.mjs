@@ -62,13 +62,25 @@ export function createHighlightly({request,findFixture,err}){
  function remember(m){if(m){if(matchesById.size>=2500)matchesById.delete(matchesById.keys().next().value);matchesById.set(m.id,m);leaguesById.set(m.competition.id,m.competition);rememberClub(m.home,m.competition);rememberClub(m.away,m.competition)}return m}
  const params=x=>new URLSearchParams(x).toString();
  async function pages(path,q,ttl,max=2,limit=200){
-  const items=[];let offset=0;for(let i=0;i<max;i++){
-   const d=await request(path+'?'+params({...q,limit,offset}),ttl);
-   const rows=list(d);items.push(...rows);
+  const items=[];
+  let offset=0;
+  for(let page=0;page<max;page++){
+   let d;
+   try{
+    d=await request(path+'?'+params({...q,limit,offset}),ttl);
+    if(!Array.isArray(d)&&!Array.isArray(d?.data))throw err('Highlightly returned an incomplete page.',502);
+   }catch(error){
+    if(page===0)throw error;
+    return {items,partial:true};
+   }
+   const rows=list(d);
+   items.push(...rows);
    const total=d?.pagination?.totalCount;
    offset+=rows.length;
-   if(!rows.length||!Number.isFinite(total)||offset>=total)return {items,partial:false};
-  }return {items,partial:true};
+   if(!Number.isFinite(total)||offset>=total)return {items,partial:false};
+   if(!rows.length)break;
+  }
+  return {items,partial:true};
  }
  async function leagues(){
   const year=new Date().getUTCFullYear();

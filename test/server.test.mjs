@@ -67,3 +67,48 @@ test('missing enhanced live coverage preserves primary data and explains missing
  const r=await fetch(base+'/api/matches/1/rich');assert.equal(r.status,200);const d=await r.json();assert.equal(d.lineups.home[0].name,'Primary player');assert.equal(d.goals.length,1);assert.ok(d.coverageWarning);
  const ratings=await(await fetch(base+'/api/matches/1/ratings')).json();assert.deepEqual(ratings.ratings,[]);assert.ok(ratings.coverageWarning);
 }));
+
+test('keeps earlier fixture pages when the primary feed and a later Sportmonks page fail',async()=>{
+ const date='2026-12-02';
+ const league={id:123,name:'Primera División',country:{name:'Spain'}};
+ const fixture={id:998,starting_at_timestamp:Date.parse(date+'T18:00:00Z')/1000,league,state:{developer_name:'NOT_STARTED'},participants:[
+  {id:12,name:'Home',meta:{location:'home'}},{id:13,name:'Away',meta:{location:'away'}}
+ ]};
+ const s=createServer({token:'primary',sportmonksKey:'alternate',clockKey:'',highlightlyKey:'',fetcher:async url=>{
+  const u=new URL(url);
+  if(u.hostname==='api.football-data.org')return new Response(null,{status:429});
+  if(u.pathname.endsWith('/'+date)&&u.searchParams.get('page')==='1')return Response.json({data:[fixture],pagination:{has_more:true}});
+  if(u.pathname.endsWith('/'+date))return new Response(null,{status:429});
+  return Response.json({data:[],pagination:{has_more:false}});
+ }});
+ await new Promise(resolve=>s.listen(0,'127.0.0.1',resolve));
+ try{
+  const r=await fetch('http://127.0.0.1:'+s.address().port+'/api/matches?date='+date);
+  assert.equal(r.status,200);
+  const data=await r.json();
+  assert.deepEqual(data.matches.map(m=>m.id),['sm-998']);
+  assert.equal(data.matches[0].competition.name,'La Liga');
+  assert.equal(data.matches[0].competition.id,'sm-123');
+  assert.match(data.coverageWarning,/fixture feeds are incomplete/);
+  assert.equal(data.fixtureCoverage.find(f=>f.provider==='Sportmonks'&&f.date===date).status,'partial');
+ }finally{await new Promise(resolve=>s.close(resolve))}
+});
+
+test('Spain’s Primera División and LaLiga are merged without changing identifiers or other countries',async()=>{
+ const s=createServer({token:'primary',sportmonksKey:'alternate',clockKey:'',highlightlyKey:'',fetcher:async url=>{
+  if(url.includes('football-data.org'))return Response.json({competitions:[
+   {id:2014,code:'PD',name:'Primera Division',area:{name:'Spain'}},
+   {id:22,name:'Primera División',area:{name:'Uruguay'}}
+  ]});
+  return Response.json({data:[{id:564,name:'LaLiga EA Sports',country:{name:'Spain'}}]});
+ }});
+ await new Promise(resolve=>s.listen(0,'127.0.0.1',resolve));
+ try{
+  const d=await(await fetch('http://127.0.0.1:'+s.address().port+'/api/competitions')).json();
+  assert.equal(d.competitions.length,2);
+  const spain=d.competitions.find(c=>c.id===2014);
+  assert.equal(spain.name,'La Liga');
+  assert.deepEqual(spain.alternativeIds,['sm-564']);
+  assert.equal(d.competitions.find(c=>c.id===22).name,'Primera División');
+ }finally{await new Promise(resolve=>s.close(resolve))}
+});
