@@ -334,10 +334,18 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
         const query=validPlayerQuery(u.searchParams.get('q'));if(!query)return json(400,{error:'Enter at least two letters of a player name.'});
         try{return json(200,await extras.searchPlayers(query))}catch{return json(200,{players:[],available:false,source:null})}
       }
-      const secondaryPlayer=u.pathname.match(/^\/api\/players\/((?:sm|hl|ds)-\d+)$/);
-      if(secondaryPlayer)return json(200,secondaryPlayer[1].startsWith('ds-')?await clockFeed.leagues.player(secondaryPlayer[1]):await extras.secondaryPlayer(secondaryPlayer[1]));
-      const player=u.pathname.match(/^\/api\/players\/(\d+)$/);
-      if(player){const p=await provider('/persons/'+player[1],300000);return json(200,{...p,...await extras.playerPortrait(p)})}
+      const playerRoute=u.pathname.match(/^\/api\/players\/((?:(?:sm|hl|ds|af)-)?[1-9]\d*)(?:\/(statistics))?$/);
+      if(playerRoute){
+        const [,id,view]=playerRoute;
+        const loadProfile=()=>id.startsWith('ds-')?clockFeed.leagues.player(id):/^\d+$/.test(id)?provider('/persons/'+id,300000):extras.secondaryPlayer(id);
+        if(view){
+          const profile=id.startsWith('ds-')?await loadProfile().catch(()=>null):clockFeed.configured?await clockFeed.leagues.linkedPlayer(await loadProfile()):null;
+          if(!profile)return json(200,{club:[],national:[],other:[],nationalTeams:[],coverageWarning:'Player statistics unavailable from the connected providers.'});
+          return json(200,await clockFeed.leagues.playerStats(profile.id,profile.currentTeam?.id));
+        }
+        const profile=await loadProfile();
+        return json(200,/^\d+$/.test(id)?{...profile,...await extras.playerPortrait(profile)}:profile);
+      }
       const files={'/':'index.html','/index.html':'index.html','/styles.css':'styles.css','/app.js':'app.js','/match-clock.js':'match-clock.js','/wall-clock.js':'wall-clock.js','/fixture-order.js':'fixture-order.js','/i18n.js':'i18n.js','/chance-signal.js':'chance-signal.js','/table.js':'table.js','/player-ratings.js':'player-ratings.js','/player-directory.js':'player-directory.js','/club-colors.js':'club-colors.js','/icon.svg':'icon.svg','/manifest.webmanifest':'manifest.webmanifest','/sw.js':'sw.js'};
       const file=Object.hasOwn(files,u.pathname)?files[u.pathname]:null; if(!file)return json(404,{error:'Not found'});
       const types={html:'text/html; charset=utf-8',css:'text/css',js:'text/javascript',svg:'image/svg+xml',webmanifest:'application/manifest+json'};

@@ -16,8 +16,8 @@ const home={id:57,name:'Arsenal FC',shortName:'Arsenal'},away={id:65,name:'Manch
 const match=(id,h,status,category)=>({id,home,away,competition:league,area:league.area,utcDate:dt(h),status,category,live:category==='live',minute:category==='live'?28:null,lastUpdated:dt(0),score:category==='upcoming'?{}:{home:2,away:1},halfTime:{home:1,away:0},venue:'Example Stadium',goals:[],lineups:{home:[],away:[]},formations:{},statistics:{home:{},away:{}}});
 const done=match(101,-5,'FINISHED','finished'),live=match(102,-0.5,'IN_PLAY','live'),next=match(103,4,'TIMED','upcoming'),pending=match(104,-3,'TIMED','pending'),matches=[next,live,pending,done];
 const player={id:9,name:'Example Player',position:'Forward',nationality:'Ethiopian'};
-const eleven=prefix=>Array.from({length:11},(_,i)=>({name:prefix+' '+(i+1),shirtNumber:i+1,position:'Player'}));
-const rich={lineups:{home:eleven('Home Player'),away:eleven('Away Player')},formations:{home:'4-3-3',away:'4-4-2'},statistics:{home:{Possession:60,Shots:12},away:{Possession:40,Shots:5}},events:[{minute:20,type:'Goal',player:'Example Player',team:'Arsenal'}]};
+const eleven=prefix=>Array.from({length:11},(_,i)=>({name:prefix+' '+(i+1),shirtNumber:i+1,position:i===0?'goalkeeper':'forward',providerPlayerId:i+(prefix==='Home Player'?101:201)}));
+const rich={lineupSource:'DataSportsAPI',lineups:{home:eleven('Home Player'),away:eleven('Away Player')},formations:{home:'4-3-3',away:'4-4-2'},statistics:{home:{Possession:60,Shots:12},away:{Possession:40,Shots:5}},events:[{minute:20,type:'Goal',player:'Example Player',team:'Arsenal'}]};
 const standings={standings:[{type:'TOTAL',table:[{position:1,team:home,playedGames:12,won:9,draw:2,lost:1,goalDifference:10,points:29,form:'W,W,D'}]}]};
 const articles={articles:[{title:'Example football headline',link:'https://example.com/football',source:'Example source',snippet:'Synthetic test article'}]};
 const checks=[], failures=[];
@@ -44,6 +44,11 @@ async function setup(viewport){
   else if(p.endsWith('/scorers'))body={scorers:[{player,team:home,goals:8,assists:3}]};
   else if(p.endsWith('/teams'))body={teams:[home,away]};
   else if(p.startsWith('/api/teams/'))body={...home,area:league.area,founded:1886,venue:'Example Stadium',coach:{name:'Example Coach'},runningCompetitions:[league],squad:[player]};
+  else if(p==='/api/players/ds-101')body={id:'ds-101',name:'Home Player 1',position:'goalkeeper',currentTeam:home};
+  else if(p==='/api/players/ds-101/statistics'){
+   const stat=(team,competition,n)=>({season:'26/27',team,competition,statistics:{appearances:12,cleanSheets:n,saves:21}});
+   body={club:[stat(home,'Club Competition',5)],national:[stat({name:'Example Country'},'Country Competition',3)],nationalTeams:[],source:'DataSportsAPI'};
+  }
   else if(p.startsWith('/api/players/'))body={...player,currentTeam:home};
   else body={configured:true};
   await route.fulfill({status:body?200:404,json:body||{error:'Not available'}})
@@ -66,6 +71,18 @@ try{
  await check('Follow match persists after reload and can be removed',async()=>{await p.locator('.matchrow .star').first().click();await nav(p,'favorites');await visible(p,'.matchrow');await p.reload();await visible(p,'.matchrow');assert.equal(await p.locator('.matchrow .star').first().getAttribute('aria-pressed'),'true');await p.locator('.matchrow .star').first().click();await resultText(p,'No followed matches in this filter.')});
  await check('Match centre, live score details and report',async()=>{await nav(p,'matches');await visible(p,'.matchrow');await p.locator('.matchrow .matchteams').first().click();await resultText(p,'Match information');await p.getByRole('button',{name:'Generate detailed AI analysis'}).click();await resultText(p,'Synthetic report based on test facts.')});
  for(const [tab,expected] of [['Events','Match events'],['Lineups','Starting lineups'],['Stats','Match statistics'],['H2H','Previous meetings'],['Table','Standings'],['News','Football headlines']])await check('Match tab '+tab,async()=>{await sub(p,tab);await resultText(p,expected);if(tab==='Lineups')assert.equal(await p.locator('.pitch-player').count(),22);if(tab==='Stats')await resultText(p,'Possession');if(tab==='Events')await p.locator('.event').first().waitFor()});
+ await check('Lineup player opens profile, shows club and country clean sheets, and returns to the lineup',async()=>{
+  await sub(p,'Lineups');
+  await p.locator('a.pitch-player[href="#player/ds-101"]').click();
+  await resultText(p,'Player information');
+  await resultText(p,'Club statistics');
+  await resultText(p,'National-team statistics');
+  assert.match(await p.locator('table').first().innerText(),/Club Competition[\s\S]*5/);
+  assert.match(await p.locator('table').last().innerText(),/Country Competition[\s\S]*3/);
+  await p.getByRole('button',{name:'‹ Back to lineups'}).click();
+  await resultText(p,'Starting lineups');
+  assert.match(p.url(),/#match\/\d+\/lineups$/);
+ });
  await check('Player ratings show different first-half and full-time snapshots',async()=>{await sub(p,'Ratings');await resultText(p,'Player ratings');await resultText(p,'8.1');await p.locator('#results .panel .subtabs').getByText('First half',{exact:true}).click();await resultText(p,'7.1')});
  await check('Club profile, squad and fixtures',async()=>{await p.locator('.scorehead .club').first().click();await resultText(p,'Example Coach');await sub(p,'Squad');await resultText(p,'Example Player');await sub(p,'Matches');await visible(p,'.kickoff-group');assert.equal(await p.locator('.matchrow').count(),2)});
  await check('Player profile',async()=>{await sub(p,'Squad');await p.getByRole('button',{name:'Example Player'}).click();await resultText(p,'Player information')});

@@ -34,3 +34,45 @@ test('primary player profile receives only a verified provider portrait while pr
  const server=createServer({token:'primary',sportmonksKey:'secondary',fetcher:async url=>url.includes('football-data.org')?Response.json(primary):Response.json({data:[{id:12,display_name:primary.name,date_of_birth:primary.dateOfBirth,image_path:'https://cdn.example.test/kepa.png'}]})});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));try{const data=await(await fetch('http://127.0.0.1:'+server.address().port+'/api/players/3189')).json();assert.equal(data.id,3189);assert.equal(data.name,primary.name);assert.equal(data.crest,'https://cdn.example.test/kepa.png');assert.equal(data.portraitSource,'Sportmonks')}finally{await new Promise(r=>server.close(r))}
 });
+
+test('lineup player links preserve the owning provider identity',async()=>{
+ const {lineupPlayerReference}=await import('../public/player-directory.js');
+ const row={providerPlayerId:42,name:'Player Name',photo:'https://example.test/42.png'};
+ for(const [source,id] of [['DataSportsAPI','ds-42'],['Highlightly','hl-42'],['Sportmonks','sm-42'],['API-Football','af-42']]){
+  const player=lineupPlayerReference(row,source);
+  assert.equal(player.id,id);
+  assert.equal(player.crest,row.photo);
+ }
+ assert.equal(lineupPlayerReference(row,'unknown'),null);
+ assert.equal(lineupPlayerReference({id:42,name:'Player Name'},'football-data.org').id,'42');
+});
+
+test('player profile statistics split club and country, preserve zero and omit missing values',async()=>{
+ const team={id:80,name:'Example Club'},country={id:90,name:'Example Country'};
+ const league={id:100,name:'Example League',country:{name:'Example Country'}},cup={id:200,name:'World Cup'};
+ const season={id:300,year:'26/27'};
+ const row=(team,league,statistics,type='overall')=>({team,league,season,statistics,type});
+ const server=createServer({token:'',clockKey:'clock',fetcher:async url=>{
+  const path=new URL(url).pathname;
+  if(path.endsWith('/career'))return Response.json({data:[
+   row(team,league,{goals:0,assists:2,appearances:10}),row(team,league,{goals:0,assists:2},'home'),
+   row(country,cup,{cleanSheets:3,saves:12,appearances:4})],meta:{historyFrom:'2025-01-01'}});
+  if(path.endsWith('/national-team'))return Response.json({data:[{team:country,appearances:4,goals:0}]});
+  if(path.endsWith('/42'))return Response.json({data:{id:42,name:'Example Player',position:'goalkeeper',team}});
+  return new Response(null,{status:404});
+ }});
+ await new Promise(r=>server.listen(0,'127.0.0.1',r));
+ try{
+  const origin='http://127.0.0.1:'+server.address().port;
+  const profile=await (await fetch(origin+'/api/players/ds-42')).json();
+  assert.equal(profile.currentTeam.id,'ds-80');
+  const result=await (await fetch(origin+'/api/players/ds-42/statistics')).json();
+  assert.equal(result.club.length,1);
+  assert.equal(result.club[0].statistics.goals,0);
+  assert.equal(result.club[0].statistics.cleanSheets,null);
+  assert.equal(result.national[0].statistics.cleanSheets,3);
+  assert.equal(result.nationalTeams[0].goals,0);
+  assert.equal(result.other.length,0);
+  assert.equal(result.historyFrom,'2025-01-01');
+ }finally{await new Promise(r=>server.close(r))}
+});

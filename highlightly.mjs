@@ -39,7 +39,7 @@ export function hlLineups(raw,match){
 function hlPlayer(p){
  if(!int(p?.id)||!goodName(p.name))return null;
  const profile=p.profile||{};
- return {id:'hl-'+p.id,name:p.fullName||p.name,crest:p.logo||null,source:'Highlightly',position:profile.position?.main||null,dateOfBirth:profile.birthDate||null,nationality:profile.citizenship||null,currentTeam:profile.club?.current?{name:profile.club.current}:null};
+ return {id:'hl-'+p.id,name:p.fullName||p.name,nameAliases:[p.name,p.fullName].filter(Boolean),crest:p.logo||null,source:'Highlightly',position:profile.position?.main||null,dateOfBirth:profile.birthDate||null,nationality:profile.citizenship||null,currentTeam:profile.club?.current?{name:profile.club.current}:null};
 }
 export function hlRatings(raw,m){
  const rows=list(raw),ratings=[];

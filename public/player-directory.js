@@ -8,14 +8,25 @@ export function sportmonksPlayer(p){
  if(!Number.isSafeInteger(Number(p?.id))||Number(p.id)<=0)return null;
  const name=p.display_name||p.common_name||p.name||[p.firstname,p.lastname].filter(Boolean).join(' ');
  if(typeof name!=='string'||!name.trim())return null;
- return {id:'sm-'+p.id,name,crest:p.image_path||null,nationality:p.nationality?.name||null,position:p.position?.name||null,dateOfBirth:p.date_of_birth||null,source:'Sportmonks'};
+ return {id:'sm-'+p.id,name,nameAliases:[p.display_name,p.common_name,p.name,p.fullname].filter(Boolean),crest:p.image_path||null,nationality:p.nationality?.name||null,position:p.position?.name||null,dateOfBirth:p.date_of_birth||null,source:'Sportmonks'};
 }
-export function ratingPlayerReference(row,source){
- if(!['Sportmonks','Highlightly'].includes(source)||!Number.isSafeInteger(Number(row?.providerPlayerId))||Number(row.providerPlayerId)<=0||!row.name)return null;
- return {id:(source==='Highlightly'?'hl-':'sm-')+row.providerPlayerId,name:row.name,crest:row.photo||null,source};
+const playerPrefixes = Object.freeze({Sportmonks:'sm-',Highlightly:'hl-',DataSportsAPI:'ds-','API-Football':'af-'});
+export function lineupPlayerReference(row, source){
+ if(!row?.name)return null;
+ const providerId = row.providerPlayerId ?? row.id;
+ if(/^(?:sm|hl|ds|af)-[1-9]\d*$/.test(String(row.id)))return {...row,crest:row.crest||row.photo||null};
+ if(!Number.isSafeInteger(Number(providerId))||Number(providerId)<=0)return null;
+ const prefix = Object.hasOwn(playerPrefixes,source)?playerPrefixes[source]:null;
+ if(prefix===null&&(!row.id||row.providerPlayerId!=null))return null;
+ return {...row,id:(prefix||'')+providerId,crest:row.crest||row.photo||null,source};
 }
 
-const personName=value=>String(value??'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+export function ratingPlayerReference(row,source){
+ if(!['Sportmonks','Highlightly'].includes(source)||!Number.isSafeInteger(Number(row?.providerPlayerId))||Number(row.providerPlayerId)<=0||!row.name)return null;
+ return {id:playerPrefixes[source]+row.providerPlayerId,name:row.name,crest:row.photo||null,source};
+}
+
+export const personName=value=>String(value??'').normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
 const photoUrl=value=>typeof value==='string'&&/^https:\/\//i.test(value)?value:null;
 // Exact name (including provider aliases) AND date of birth; never guess from a similar name.
 export function matchPlayerPortrait(primary,rawPlayers){
