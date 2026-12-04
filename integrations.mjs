@@ -142,7 +142,7 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,highlightly
     try{return await job}finally{pending.delete(cacheKey)}
   }
   const sports=(path,ttl)=>{if(!activeKey)throw err('Configure API_FOOTBALL_KEY (direct) or RAPIDAPI_FOOTBALL_KEY (RapidAPI) on Render.');const base=useRapid?'https://api-football-v1.p.rapidapi.com/v3/':'https://v3.football.api-sports.io/';const headers=useRapid?{'x-rapidapi-key':activeKey,'x-rapidapi-host':'api-football-v1.p.rapidapi.com'}:{'x-apisports-key':activeKey};return request('API-Football',path,ttl,80,base+path,{headers})};
-  const sm=(path,ttl,optional=false)=>request('Sportmonks',path,ttl,200,'https://api.sportmonks.com/v3/football/'+path,{headers:{Authorization:sportmonksKey,Accept:'application/json'}},optional);
+  const sm=(path,ttl,optional=false,cacheScope='')=>request('Sportmonks',path+cacheScope,ttl,200,'https://api.sportmonks.com/v3/football/'+path,{headers:{Authorization:sportmonksKey,Accept:'application/json'}},optional);
   const hl=createHighlightly({findFixture,err,request:(path,ttl)=>{
     if(!highlightlyKey)throw err('Highlightly is not configured.');
     const rapid=highlightlyMode==='rapidapi',all=highlightlyMode==='all-sports',base=rapid?'https://football-highlights-api.p.rapidapi.com/':all?'https://sports.highlightly.net/football/':'https://soccer.highlightly.net/';
@@ -416,11 +416,24 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,highlightly
     if(rich?.source==='API-Football'){ratings=rich.ratings||[];phase=ratingPhase(rich.providerPhase)}
     else if(rich?.source==='Sportmonks'&&Number.isSafeInteger(Number(rich.fixtureId))){
       // Isolate optional coverage from the regular score/lineup feed.
-      try{const result=await sm('fixtures/'+Number(rich.fixtureId)+'?include=participants;state;lineups.player;lineups.details',m.live?60000:1800000,true);
-      ratings=sportmonksRatings(result.data);phase=ratingPhase(result.data?.state?.developer_name||result.data?.state?.short_name)}catch{}
+      try{const result=await sm('fixtures/'+Number(rich.fixtureId)+'?include=participants;state;lineups.player;lineups.details',m.live?60000:90000,true,m.status==='FINISHED'?'|final-ratings':'');
+      if(result.data?.id===Number(rich.fixtureId)){
+        ratings=sportmonksRatings(result.data);
+        phase=ratingPhase(result.data.state?.developer_name||result.data.state?.short_name);
+      }}catch{}
     }
-    if(!ratings.length&&highlightlyKey){try{const r=await hl.ratings(m);ratings=r.ratings;rich=r.match;phase=ratingPhase(r.match.providerPhase)}catch{}}
-    if(!rich||!ratings.length){
+    if((!ratings.length||(m.status==='FINISHED'&&phase!=='fulltime'))&&highlightlyKey){
+      try{
+        const r=await hl.ratings(m),alternatePhase=ratingPhase(r.match.providerPhase);
+        if(r.ratings.length&&(m.status!=='FINISHED'||alternatePhase==='fulltime')){
+          const saved=rich&&ratingSnapshots.get(rich.source+'|'+rich.fixtureId);
+          const merged=saveRatings(r.match.source,r.match.fixtureId,r.ratings,alternatePhase);
+          if(!merged.firstHalf&&saved?.firstHalf)merged.firstHalf={...saved.firstHalf,source:rich.source};
+          return merged;
+        }
+      }catch{}
+    }
+    if(!rich||!ratings.length||(m.status==='FINISHED'&&phase!=='fulltime')){
       const saved=rich&&ratingSnapshots.get(rich.source+'|'+rich.fixtureId);
       return {ratings:[],source:saved?rich.source:null,phase:m.status==='FINISHED'?'fulltime':'unknown',
         firstHalf:saved?.firstHalf||null,fullTime:saved?.fullTime||null,

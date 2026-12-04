@@ -1,3 +1,4 @@
+import {rankRatings} from './public/player-ratings.js';
 import {playerHeightCm} from './public/player-directory.js';
 // Optional documented DataSportsAPI live board. One shared request for all viewers.
 // No scheduled-kickoff clock inference. Detailed requests share the daily budget.
@@ -86,10 +87,11 @@ export function createLiveClockFeed({key,fetcher=fetch,now=Date.now}={}){
     if(minuteCount>=9)return false;
     minuteCount++;calls++;return true;
   }
-  async function detail(path,ttl,confirmedTtl=ttl){
+  async function detail(path,ttl,confirmedTtl=ttl,cacheScope=''){
     if(!key)return null;
-    const t=now(),hit=detailCache.get(path);if(hit&&t-hit.at<hit.ttl)return hit.value;
-    if(detailPending.has(path))return detailPending.get(path);
+    const cacheKey=path+cacheScope;
+    const t=now(),hit=detailCache.get(cacheKey);if(hit&&t-hit.at<hit.ttl)return hit.value;
+    if(detailPending.has(cacheKey))return detailPending.get(cacheKey);
     if(!reserve(t))return null;
     const work=(async()=>{try{
       const r=await fetcher('https://api.datasportsapi.com/v2/'+path,{headers:{Authorization:'Bearer '+key,Accept:'application/json'},redirect:'error',signal:AbortSignal.timeout(8000)});
@@ -98,9 +100,9 @@ export function createLiveClockFeed({key,fetcher=fetch,now=Date.now}={}){
       if(detailCache.size>=300)detailCache.delete(detailCache.keys().next().value);
       // An empty provider collection could be a temporary coverage gap; never retain it for hours.
       const cacheTtl=Array.isArray(value.data)&&!value.data.length?Math.min(ttl,60000):mapDataSportsLineups(value.data)?confirmedTtl:ttl;
-      detailCache.set(path,{at:now(),value,ttl:cacheTtl});return value;
+      detailCache.set(cacheKey,{at:now(),value,ttl:cacheTtl});return value;
     }catch{return null;}})();
-    detailPending.set(path,work);try{return await work}finally{detailPending.delete(path)}
+    detailPending.set(cacheKey,work);try{return await work}finally{detailPending.delete(cacheKey)}
   }
   const leagues=createDataSportsLeagues({request:detail,err:publicError});
   async function fixtureId(m){
@@ -128,6 +130,29 @@ export function createLiveClockFeed({key,fetcher=fetch,now=Date.now}={}){
     const id=await fixtureId(m);if(!id)return null;
     const result=await detail('fixtures/'+id+'/lineups',90000,21600000);
     return mapDataSportsLineups(result?.data);
+  }
+  async function finalRatings(m){
+    if(m.status!=='FINISHED')return null;
+    const id=await fixtureId(m);
+    if(!id)return null;
+    const fixture=(await detail('fixtures/'+id,60000,60000,'|final-ratings'))?.data;
+    if(fixture?.id!==id||fixture.status?.type!=='finished'||!matchDataSportsFixture(m,[fixture]))return null;
+    // A lineup can be cached before kickoff, so final ratings have their own cache.
+    const data=(await detail('fixtures/'+id+'/lineups',90000,90000,'|final-ratings'))?.data;
+    if(data?.confirmed!==true)return null;
+    const entries=[];
+    for(const side of ['home','away']){
+      const players=Array.isArray(data[side]?.players)?data[side].players:[];
+      const team=fixture[side]?.name;
+      for(const player of players){
+        const p=player?.player;
+        if(!Number.isSafeInteger(p?.id)||p.id<=0||!p.name||player.statistics?.minutesPlayed===0)continue;
+        entries.push({side,team,name:p.name,providerPlayerId:p.id,photo:p.image||null,shirtNumber:player.jerseyNumber,rating:player.rating});
+      }
+    }
+    const ratings=rankRatings(entries);
+    if(!ratings.length)return null;
+    return {ratings,capturedAt:new Date(now()).toISOString(),source:'DataSportsAPI'};
   }
   async function events(m){
     if(!m.live&&!['FINISHED','AWARDED','IN_PLAY','PAUSED','EXTRA_TIME','PENALTY_SHOOTOUT'].includes(m.status))return [];
@@ -160,7 +185,7 @@ export function createLiveClockFeed({key,fetcher=fetch,now=Date.now}={}){
     })();
     return pending;
   }
-  return {configured:!!key,leagues,lineups,events,statistics,async enrich(matches){
+  return {configured:!!key,leagues,lineups,events,statistics,finalRatings,async enrich(matches){
     if(!key||!matches.some(m=>canRefreshClock(m,now())))return matches;
     const b=await board();
     return b?matches.map(m=>matchLiveClock(m,b.rows,b.at)):matches;

@@ -90,3 +90,28 @@ test('primary match rich event endpoint supplies real DataSportsAPI events even 
  await new Promise(r=>s.listen(0,'127.0.0.1',r));
  try{const base='http://127.0.0.1:'+s.address().port;const get=()=>fetch(base+'/api/matches/111/rich?view=events').then(r=>r.json());const a=await get(),b=await get();assert.equal(a.eventsSource,'DataSportsAPI');assert.equal(a.events[0].player,'Actual scorer');assert.equal(a.events[0].minute,18);assert.equal(a.coverageWarning,null);assert.deepEqual(a.events,b.events);assert.equal(eventsCalls,1);assert.equal(statsCalls,0);assert.equal(lineupCalls,0);}finally{await new Promise(r=>s.close(r))}
 });
+
+test('DataSportsAPI final ratings bypass cached lineups and require a confirmed finished fixture',async()=>{
+ const now=Date.parse('2026-12-04T20:30:00Z');
+ const date='2026-12-04T18:30:00Z',home={id:2,name:'Test Home'},away={id:3,name:'Test Away'};
+ const match={id:'ds-47',utcDate:date,status:'FINISHED',home,away};
+ let lineupReads=0,status='finished';
+ const feed=createLiveClockFeed({key:'test',now:()=>now,fetcher:async url=>{
+  if(!url.endsWith('/lineups'))return Response.json({data:{id:47,sport:'football',startTime:date,status:{type:status},home,away}});
+  lineupReads++;
+  const team=offset=>({formation:'4-3-3',players:Array.from({length:11},(_,i)=>({
+   player:{id:offset+i,name:'Player '+(offset+i)},substitute:false,avgRating:9.5,
+   rating:lineupReads>1&&i!==1?7.6:null,statistics:{minutesPlayed:i===2?0:90}
+  }))});
+  return Response.json({data:{confirmed:true,home:team(100),away:team(200)}});
+ }});
+ assert.ok(await feed.lineups({...match,status:'TIMED'}));
+ assert.equal(await feed.finalRatings({...match,status:'IN_PLAY'}),null);
+ const final=await feed.finalRatings(match);
+ assert.equal(lineupReads,2);
+ assert.equal(final.ratings.length,18);
+ assert.ok(final.ratings.every(p=>p.rating===7.6));
+ status='inprogress';
+ const other={...match,id:'ds-48'};
+ assert.equal(await feed.finalRatings(other),null);
+});

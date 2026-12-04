@@ -31,7 +31,7 @@ export function lineupPlayerReference(row, source){
 }
 
 export function ratingPlayerReference(row,source){
- if(!['Sportmonks','Highlightly'].includes(source)||!Number.isSafeInteger(Number(row?.providerPlayerId))||Number(row.providerPlayerId)<=0||!row.name)return null;
+ if(!['Sportmonks','Highlightly','DataSportsAPI'].includes(source)||!Number.isSafeInteger(Number(row?.providerPlayerId))||Number(row.providerPlayerId)<=0||!row.name)return null;
  return {id:playerPrefixes[source]+row.providerPlayerId,name:row.name,crest:row.photo||null,source};
 }
 

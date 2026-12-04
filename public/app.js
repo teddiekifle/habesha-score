@@ -191,24 +191,25 @@ function rememberRatingData(id,data){
 }
 function ratingsPanel(m){
  const p=panel('Player ratings'),data=m.ratingData||{},tabsBox=e('div',null,'subtabs'),content=e('div');
- let selected=data.phase==='fulltime'?'fulltime':data.phase==='halftime'||data.phase==='first-half'?'firstHalf':'current';
+ let selected=data.phase==='fulltime'||finished(m)?'fulltime':data.phase==='halftime'||data.phase==='first-half'?'firstHalf':'current';
  p.append(tabsBox,content);
  function render(){
   const choices=[['current','Current ratings'],['firstHalf','First half'],['fulltime','Full time']];
   tabsBox.replaceChildren(...choices.map(([key,label])=>{const b=button(label,()=>{selected=key;render()},selected===key?'active':'');b.setAttribute('aria-pressed',String(selected===key));return b}));
   content.replaceChildren();
   const halfLive=!data.firstHalf&&data.phase==='first-half',snap=selected==='firstHalf'?data.firstHalf||(halfLive?{ratings:data.ratings,capturedAt:data.observedAt}:null):selected==='fulltime'?data.fullTime:{ratings:data.ratings,capturedAt:data.observedAt};
+  const source=snap?.source||m.ratingSource;
   const rows=rankRatings(snap?.ratings||[]);
   if(!rows.length){
    if(data.coverageWarning)content.append(e('p',uiError(data.coverageWarning),'provider-note'));
    content.append(e('p',!m.live&&!finished(m)?'Player ratings become available after kickoff.':selected==='firstHalf'?'Halftime ratings were not captured for this match.':selected==='fulltime'?'Full-time ratings have not been supplied.':'Player ratings are not supplied for this match.'));return
   }
   const caption=selected==='firstHalf'?(halfLive?'First-half live ratings (provisional).':'Actual halftime ratings.') : selected==='fulltime'?'Final provider-reported ratings.':m.live?'Live ratings may change until full time.':'Latest provider-reported ratings.';
-  content.append(e('small',caption),e('p','Ratings supplied by '+(m.ratingSource||'Data provider'),'provider-note'));
+  content.append(e('small',caption),e('p','Ratings supplied by '+(source||'Data provider'),'provider-note'));
   if(snap.capturedAt)content.append(e('p','Rating snapshot: '+fullDate(snap.capturedAt)+' · '+clock(snap.capturedAt)+' EAT','provider-note'));
   const best=rows[0].rating,top=rows.filter(r=>r.rating===best),hero=e('section',null,'rating-hero');
   hero.append(e('h3','Highest rated'),...top.map(r=>{const n=e('div',null,'rating-leader');n.append(playerPhoto(r),e('b',r.name),e('small',r.team||name(m[r.side])),ratingBadge(r.rating));return n}));content.append(hero);
-  content.append(table(['#','Player','Club','Rating'],rows.map((r,i)=>[i+1,ratingPlayerReference(r,m.ratingSource)?playerButton(ratingPlayerReference(r,m.ratingSource)):r.name,r.team||name(m[r.side]),ratingBadge(r.rating)])));
+  content.append(table(['#','Player','Club','Rating'],rows.map((r,i)=>[i+1,ratingPlayerReference(r,source)?playerButton(ratingPlayerReference(r,source)):r.name,r.team||name(m[r.side]),ratingBadge(r.rating)])));
  }
  render();return p
 }

@@ -43,3 +43,16 @@ test('background halftime polling retains actual ratings for later full-time vie
  const uncaptured=await i.playerRatings({id:'sm-101',fixtureId:101,source:'Sportmonks',status:'FINISHED'});
  assert.equal(uncaptured.firstHalf,null);
 });
+
+test('Sportmonks fetches new final ratings instead of reusing the live cache',async()=>{
+ let reads=0;
+ const i=createIntegrations({sportmonksKey:'mock',fetcher:async()=>{
+  reads++;
+  return Response.json({data:reads===1?{...fixture,state:{developer_name:'INPLAY_2ND_HALF'}}:fixture});
+ }});
+ const match={id:'sm-100',fixtureId:100,source:'Sportmonks',status:'IN_PLAY',live:true};
+ assert.equal((await i.playerRatings(match)).fullTime,null);
+ const final=await i.playerRatings({...match,status:'FINISHED',live:false});
+ assert.equal(reads,2);
+ assert.equal(final.fullTime.ratings[0].rating,8.4);
+});
