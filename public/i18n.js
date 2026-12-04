@@ -1,5 +1,6 @@
 // Interface copy is localized without altering provider identifiers, scores, names or route keys.
 const am = Object.freeze({
+ 'Some clubs have incomplete recent league results.':'የአንዳንድ ክለቦች የቅርብ ጊዜ የሊግ ውጤቶች አልተሟሉም።',
  'Only basic club information is available while the providers recover.':'አቅራቢዎቹ እስኪመለሱ ድረስ መሠረታዊ የክለብ መረጃ ብቻ ይታያል።',
  'Highlightly is temporarily rate limited. Please try again later.':'የ Highlightly የጥያቄ ገደብ ለጊዜው ደርሷል። እባክዎ ቆይተው ይሞክሩ።',
  'Current club':'የአሁኑ ክለብ','National team':'ብሔራዊ ቡድን',

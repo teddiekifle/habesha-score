@@ -166,3 +166,39 @@ test('Highlightly cooldown blocks repeated requests and keeps verified club prof
   assert.equal(highlightlyCalls,1);
  }finally{await new Promise(resolve=>s.close(resolve))}
 });
+
+test('Saudi standings keep Highlightly club IDs and use paged verified league results for form',async()=>{
+ const leagueId=262041,dsLeagueId=195250,year=new Date().getUTCFullYear();
+ const clubs=[{id:2495916,name:'Al-Hilal Saudi'},{id:2501873,name:'Al-Nassr'}];
+ const home={id:48558,name:'Al-Hilal'},away={id:112244,name:'Al-Nassr'};
+ const fixture=(i,score,league=dsLeagueId,status='finished')=>({
+  id:i,sport:'football',league:{id:league,name:'Pro League',country:{name:'Saudi Arabia'}},home,away,
+  startTime:'2026-11-'+String(i+10).padStart(2,'0')+'T17:00:00Z',status:{type:status},
+  homeScore:{current:score[0]},awayScore:{current:score[1]}
+ });
+ const pages=[];
+ const s=createServer({token:'',highlightlyKey:'hl',clockKey:'ds',sportmonksKey:'',fetcher:async url=>{
+  const u=new URL(url);
+  if(u.hostname.includes('highlightly')){
+   if(u.pathname.endsWith('/leagues/'+leagueId))return Response.json({id:leagueId,name:'Pro League',country:{name:'Saudi Arabia'},seasons:[{season:year}]});
+   if(u.pathname.endsWith('/standings'))return Response.json({groups:[{name:'Saudi Professional League',standings:clubs.map((team,i)=>({team,position:i+1,points:18-i,total:{games:13}}))}]});
+   return new Response(null,{status:429});
+  }
+  if(u.pathname.endsWith('/seasons'))return Response.json({data:[{id:60,startYear:year}]});
+  const page=Number(u.searchParams.get('page'));pages.push(page);
+  return Response.json(page===0?{data:[fixture(7,[9,0],99),fixture(6,[8,0],dsLeagueId,'inprogress'),fixture(5,[2,2]),fixture(4,[2,0])],meta:{hasNextPage:true}}:
+   {data:[fixture(3,[0,1]),fixture(2,[1,2]),fixture(1,[1,0])],meta:{hasNextPage:false}});
+ }});
+ await new Promise(resolve=>s.listen(0,'127.0.0.1',resolve));
+ try{
+  const r=await fetch('http://127.0.0.1:'+s.address().port+'/api/standings/hl-'+leagueId);
+  assert.equal(r.status,200);
+  const data=await r.json(),[hilal,nassr]=data.standings[0].table;
+  assert.deepEqual(pages,[0,1]);
+  assert.equal(hilal.team.id,'hl-2495916');
+  assert.equal(hilal.points,18);
+  assert.equal(hilal.form,'W,L,L,W,D');
+  assert.equal(nassr.form,'L,W,W,L,D');
+  assert.equal(data.formCoverageWarning,undefined);
+ }finally{await new Promise(resolve=>s.close(resolve))}
+});

@@ -165,6 +165,44 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
     [2499320,224423,'Al Taawoun FC','Al-Taawoun'],
     [2512085,224376,'Abha','Abha']
   ].map(([hl,ds,name,alternateName])=>['hl-'+hl,{id:'ds-'+ds,name,alternateName,area:'Saudi Arabia'}]));
+  async function secondaryStandingsWithForm(data,leagueId){
+    const table=(data.standings||[]).filter(group=>group.type==='TOTAL').flatMap(group=>group.table||[]);
+    const required=row=>Math.min(5,Number.isInteger(row.playedGames)?row.playedGames:5);
+    const formCount=row=>row.recentForm?.length||String(row.form||'').split(/[, ]+/).filter(x=>['W','D','L'].includes(x)).length;
+    const needsForm=out=>(out.standings||[]).filter(group=>group.type==='TOTAL').flatMap(group=>group.table||[]).filter(row=>formCount(row)<required(row));
+    const asResults=matches=>matches.map(match=>({...match,homeTeam:match.home,awayTeam:match.away,score:{fullTime:match.score}}));
+    let fixtures=[];
+    // DataSports supplies paged recent results, avoiding a trip through upcoming pages.
+    if(!leagueId.startsWith('ds-')){
+      try{fixtures=asResults((await secondaryCompetitionFor(leagueId,'matches',false)).matches||[])}catch{}
+    }
+    let out=withObservedForm(data,fixtures,leagueId);
+    const dataSportsId=leagueId.startsWith('ds-')?leagueId:leagueId==='hl-262041'?'ds-195250':null;
+    if(dataSportsId&&clockFeed.configured&&needsForm(out).length){
+      const toTableId=new Map();
+      for(const row of table){
+        const tableId=row.team?.id;
+        const alt=leagueId===dataSportsId?tableId:verifiedClubLinks.get(tableId)?.id;
+        if(alt&&tableId)toTableId.set(alt,tableId);
+      }
+      const counts=new Map(table.map(row=>[row.team?.id,required(row)]));
+      const requests=new Map([...toTableId].map(([alternate,id])=>[alternate,counts.get(id)]));
+      if(requests.size){
+        try{
+          const matches=await clockFeed.leagues.recentLeagueResults(dataSportsId,requests);
+          const mapped=matches.filter(m=>toTableId.has(m.home.id)&&toTableId.has(m.away.id)).map(m=>({
+            ...m,home:{...m.home,id:toTableId.get(m.home.id)},away:{...m.away,id:toTableId.get(m.away.id)}
+          }));
+          // Keep the first feed's match when the same home and away sides played around the same kickoff.
+          const known=[...fixtures,...[...completed.values()].map(x=>x.raw).filter(m=>m.competition?.id===leagueId)].filter(m=>m.status==='FINISHED');
+          const distinct=asResults(mapped).filter(m=>!known.some(x=>x.homeTeam?.id===m.homeTeam.id&&x.awayTeam?.id===m.awayTeam.id&&Math.abs(Date.parse(x.utcDate)-Date.parse(m.utcDate))<=120*60000));
+          if(distinct.length)out=withObservedForm(data,[...fixtures,...distinct],leagueId);
+        }catch{}
+      }
+    }
+    if(needsForm(out).length)out.formCoverageWarning='Some clubs have incomplete recent league results.';
+    return out;
+  }
   async function secondaryClubProfile(id){
     if(id.startsWith('ds-'))return applyClubFacts(await clockFeed.leagues.team(id));
     const verified=verifiedClubLinks.get(id);
@@ -344,7 +382,10 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       const secondaryMatch=u.pathname.match(/^\/api\/matches\/((?:sm|af|hl|ds)-\d+)(?:\/(rich|preview|news|head2head|ratings))?$/);
       if(secondaryMatch){const [_,id,kind]=secondaryMatch;const m=id.startsWith('ds-')?await clockFeed.leagues.match(id):await extras.secondaryDetail(id,kind);if(!m)return json(404,{error:'Match not available'});recordCompleted(m);if(kind==='ratings'){try{return json(200,await extras.playerRatings(m))}catch(error){return json(200,{ratings:[],source:null,coverageWarning:error.safePublicMessage?error.message:'Player ratings temporarily unavailable.'})}}if(kind==='news')return json(200,await extras.news(m.home.name+' '+m.away.name+' football news'));if(kind==='preview')return json(200,await extras.preview(m,u.searchParams.get('lang')==='am'?'am':'en',{venue:m.venue,events:m.events,statistics:m.statistics,formations:m.formations,...await secondaryRecentContext(m)},{focus:u.searchParams.get('focus'),refresh:u.searchParams.get('refresh')==='1'}));if(kind==='head2head')return id.startsWith('hl-')?json(200,await extras.secondaryH2h(m)):json(404,{error:'Head-to-head not available for this secondary provider fixture.'});if(kind==='rich'){const enriched=await fillProviderDetails(m,m,u.searchParams.get('view')||'all');return json(200,(await clockFeed.enrich([{...enriched,category:matchCategory(enriched),periodClock:null,clockSource:null}]))[0])}return json(200,(await clockFeed.enrich([{...m,category:matchCategory(m),periodClock:null,clockSource:null}]))[0])}
       const secondaryStandings=u.pathname.match(/^\/api\/standings\/((?:sm|af|hl|ds)-\d+)$/);
-      if(secondaryStandings){const id=secondaryStandings[1],data=await secondaryCompetitionFor(id,'standings');try{const dataId=data.providerLeagueId||id;const fixtures=await secondaryCompetitionFor(dataId,'matches',false);return json(200,withObservedForm(data,(fixtures.matches||[]).map(m=>({...m,homeTeam:m.home,awayTeam:m.away,score:{fullTime:m.score}})),dataId))}catch{return json(200,data)}}
+      if(secondaryStandings){
+        const id=secondaryStandings[1],data=await secondaryCompetitionFor(id,'standings');
+        return json(200,await secondaryStandingsWithForm(data,data.providerLeagueId||id));
+      }
       const secondaryComp=u.pathname.match(/^\/api\/competitions\/((?:sm|af|hl|ds)-\d+)\/(matches|scorers|teams)$/);
       if(secondaryComp)return json(200,await secondaryCompetitionFor(secondaryComp[1],secondaryComp[2]));
       const detail=u.pathname.match(/^\/api\/matches\/(\d+)$/);

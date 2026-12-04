@@ -47,6 +47,23 @@ export function createDataSportsLeagues({request,err}){
   const d=await request('leagues/'+id+'/seasons',43200000),year=new Date().getUTCFullYear(),s=rows(d).find(x=>idOK(x.id)&&(!Number.isInteger(x.startYear)||x.startYear<=year));
   if(!s)throw err('League season unavailable from DataSportsAPI.',404);return s.id;
  }
+ async function recentLeagueResults(id,required){
+  const number=id.slice(3),seasonId=await season(number);
+  const fixtures=new Map(),counts=new Map();
+  // Use recent pages only. Upcoming and postponed fixtures cannot supply W/D/L.
+  for(let page=0;page<6;page++){
+   const data=await request('leagues/'+number+'/fixtures?'+query({season:seasonId,type:'recent',page}),900000);
+   if(!Array.isArray(data?.data))break;
+   for(const match of data.data.map(dsMatch)){
+    if(!match||match.competition.id!==id||fixtures.has(match.id)||match.status!=='FINISHED'||
+      !Number.isInteger(match.score.home)||!Number.isInteger(match.score.away))continue;
+    fixtures.set(match.id,match);
+    for(const team of [match.home,match.away])counts.set(team.id,(counts.get(team.id)||0)+1);
+   }
+   if(data.meta?.hasNextPage===false||!data.data.length||[...required].every(([id,count])=>(counts.get(id)||0)>=count))break;
+  }
+  return [...fixtures.values()];
+ }
  async function competition(id,kind){
   const n=id.slice(3),s=await season(n);
   if(kind==='matches'){
@@ -133,5 +150,5 @@ export function createDataSportsLeagues({request,err}){
   return {...groups,nationalTeams,source:'DataSportsAPI',historyFrom:career?.meta?.historyFrom||null,
    coverageWarning:!Array.isArray(career?.data)||!Array.isArray(national?.data)?'Some player statistics are temporarily unavailable.':null};
  }
- return {competitionDirectory,dayMatches,competition,match,team,squad,teamMatches,form,player,linkedPlayer,playerStats};
+ return {competitionDirectory,dayMatches,competition,recentLeagueResults,match,team,squad,teamMatches,form,player,linkedPlayer,playerStats};
 }
