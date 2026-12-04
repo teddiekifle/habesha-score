@@ -1,5 +1,6 @@
 // Interface copy is localized without altering provider identifiers, scores, names or route keys.
 const am = Object.freeze({
+ 'Last verified head coach':'በመጨረሻ የተረጋገጠ ዋና አሰልጣኝ','Coach listing verified on':'የአሰልጣኙ መረጃ የተረጋገጠበት ቀን','Club facts':'የክለብ መረጃ','Some club details may be unavailable while the providers recover.':'አቅራቢዎቹ እስኪመለሱ ድረስ አንዳንድ የክለብ መረጃዎች ላይገኙ ይችላሉ።',
  'Some clubs have incomplete recent league results.':'የአንዳንድ ክለቦች የቅርብ ጊዜ የሊግ ውጤቶች አልተሟሉም።',
  'Only basic club information is available while the providers recover.':'አቅራቢዎቹ እስኪመለሱ ድረስ መሠረታዊ የክለብ መረጃ ብቻ ይታያል።',
  'Highlightly is temporarily rate limited. Please try again later.':'የ Highlightly የጥያቄ ገደብ ለጊዜው ደርሷል። እባክዎ ቆይተው ይሞክሩ።',

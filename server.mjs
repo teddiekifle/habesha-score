@@ -204,7 +204,14 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
     return out;
   }
   async function secondaryClubProfile(id){
-    if(id.startsWith('ds-'))return applyClubFacts(await clockFeed.leagues.team(id));
+    if(id.startsWith('ds-')){
+      try{return applyClubFacts(await clockFeed.leagues.team(id))}
+      catch(error){
+        if(id!=='ds-112244')throw error;
+        return applyClubFacts({id,name:'Al-Nassr',shortName:'Al-Nassr',area:{name:'Saudi Arabia'},
+          coverageWarning:'Some club details may be unavailable while the providers recover.'});
+      }
+    }
     const verified=verifiedClubLinks.get(id);
     let original;
     try{original=await extras.secondaryTeam(id)}catch(error){
@@ -213,8 +220,8 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       if(alternate?.id===verified.id&&clubNameKey(alternate.name)===clubNameKey(verified.alternateName)&&clubAreaKey(alternate.area?.name)===clubAreaKey(verified.area)){
         return applyClubFacts({...alternate,id,name:verified.name,profileSource:'DataSportsAPI',linkedTeamId:verified.id});
       }
-      return {id,name:verified.name,shortName:verified.name,area:{name:verified.area},
-        coverageWarning:'Only basic club information is available while the providers recover.'};
+      return applyClubFacts({id,name:verified.name,shortName:verified.name,area:{name:verified.area},
+        coverageWarning:id==='hl-2501873'?'Some club details may be unavailable while the providers recover.':'Only basic club information is available while the providers recover.'});
     }
     const basic=applyClubFacts(original);
     if(!id.startsWith('hl-')||!clockFeed.configured)return basic;
@@ -233,6 +240,8 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       }catch{return null}
     };
     for(const c of candidates){const t=await check(c);if(t)return t}
+    if(verified&&clubNameKey(verified.name)===name)return {...basic,area:basic.area||{name:verified.area},
+      coverageWarning:basic.clubFactsSources?'Some club details may be unavailable while the providers recover.':'Only basic club information is available while the providers recover.'};
     const leagues=original.runningCompetitions||[];
     if(!leagues.length)return basic;
     if(![...leagueCatalog.keys()].some(k=>k.startsWith('ds-')))await getLeagueDirectory();

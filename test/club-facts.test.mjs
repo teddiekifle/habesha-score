@@ -14,3 +14,17 @@ test('season baseline covers all twenty clubs with identity safeguards',()=>{
 test('baseline agreement tolerates accents but is not a fresh verification',()=>{const d=applyClubFacts({id:397,name:'Brighton & Hove Albion FC',coach:{name:'Fabian Hurzeler'}},new Date('2026-11-30'));assert.equal(d.coachVerification.status,'baseline-agreement');assert.equal(d.coachVerification.verifiedOn,undefined)});
 test('baseline disagreement does not silently overwrite provider reports',()=>{const d=applyClubFacts({id:57,name:'Arsenal FC',coach:{name:'Another coach'}},new Date('2026-11-30'));assert.equal(d.coach.name,'Another coach');assert.equal(d.coachVerification.status,'baseline-conflict');assert.equal(d.coachVerification.lastVerified,'Mikel Arteta')});
 test('other clubs use honest provider provenance and stale contracts are flagged',()=>{const now=new Date('2026-11-30');assert.equal(applyClubFacts({id:'sm-57',name:'Arsenal'},now).coachVerification.status,'unavailable');assert.equal(applyClubFacts({id:999,name:'Other club',coach:{name:'Coach',contract:{until:'2026-10-01'}}},now).coachVerification.status,'expired-contract');assert.equal(applyClubFacts({id:999,name:'Other club',coach:{name:'Coach'}},now).coachVerification.status,'provider-reported')});
+
+test('Al-Nassr keeps sourced overview facts when providers omit them and dates the coach listing',()=>{
+ const team={id:'hl-2501873',name:'Al-Nassr'};
+ const fallback=applyClubFacts(team,new Date('2026-12-04'));
+ assert.equal(fallback.founded,'1955');
+ assert.equal(fallback.venue,'Al Awwal Park');
+ assert.equal(fallback.clubColors,'Yellow / Blue');
+ assert.equal(fallback.coach.name,'Ange Postecoglou');
+ assert.equal(fallback.coachVerification.status,'last-verified');
+ assert.equal(fallback.coachVerification.verifiedOn,'2026-12-04');
+ const latest=applyClubFacts({...team,coach:{name:'Provider Coach'}},new Date('2026-12-05'));
+ assert.equal(latest.coach.name,'Provider Coach');
+ assert.equal(applyClubFacts({...team,id:'hl-99'},new Date('2026-12-04')).founded,undefined);
+});

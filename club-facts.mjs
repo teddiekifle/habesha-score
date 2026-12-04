@@ -37,6 +37,16 @@ export function applyClubFacts(team,now=new Date()){
   const end=team.coach?.contract?.until;
   const expired=typeof end==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(end)&&end<today;
   const result={...team,coachVerification:{status:!current?'unavailable':expired?'expired-contract':'provider-reported',source:'Football data provider'}};
+  if(['hl-2501873','ds-112244'].includes(String(team.id))&&clubKey(team.name)==='alnassr'){
+    const sourceUrl='https://www1.spl.com.sa/en/teams/al-nassr',verifiedOn='2026-12-04';
+    const facts={...result,founded:team.founded||'1955',venue:team.venue||'Al Awwal Park',clubColors:'Yellow / Blue',
+      clubFactsSources:[{label:'Saudi Pro League',url:sourceUrl},{label:'Saudipedia',url:'https://saudipedia.com/en/al-nassr-club'}]};
+    if((!current||expired)&&today>=verifiedOn){
+      facts.coach={name:'Ange Postecoglou'};
+      facts.coachVerification={status:'last-verified',source:'Saudi Pro League',sourceUrl,verifiedOn};
+    }
+    return facts;
+  }
   const entry=baseline.find(x=>String(x.id)===String(team.id)&&[x.club,...x.aliases].some(n=>clubKey(n)===clubKey(team.name)));
   if(!entry)return result;
   const appointment=announcements.get(entry.id);
