@@ -20,3 +20,26 @@ test('optional ratings request returns provider-supplied final snapshot without 
  const i=createIntegrations({sportmonksKey:'mock',fetcher:async url=>{assert.match(url,/fixtures\/100\?include=participants;state;lineups.player;lineups.details/);return Response.json({data:fixture})}});
  const r=await i.playerRatings({id:'sm-100',fixtureId:100,source:'Sportmonks',status:'FINISHED'});assert.equal(r.ratings.length,2);assert.equal(r.phase,'fulltime');assert.equal(r.firstHalf,null);assert.equal(r.fullTime.ratings[0].rating,8.4);
 });
+
+test('background halftime polling retains actual ratings for later full-time views without opening Ratings at halftime',async()=>{
+ const now=Date.now(),kickoff=new Date(now-51*60000).toISOString();
+ let bulkCalls=0;
+ const half={...fixture,state:{developer_name:'HALF_TIME'},lineups:fixture.lineups.map(p=>({...p,details:p.details.map(d=>({...d,data:{value:7}}))}))};
+ const afterHalf={...half,id:101,state:{developer_name:'INPLAY_2ND_HALF'}};
+ const i=createIntegrations({sportmonksKey:'mock',fetcher:async url=>{
+  if(url.includes('/livescores?')){bulkCalls++;return Response.json({data:[half,afterHalf]})}
+  const matchId=Number(new URL(url).pathname.split('/').at(-1));
+  return Response.json({data:{...fixture,id:matchId}});
+ }});
+ await i.pollHalftimeRatings(now);
+ assert.equal(bulkCalls,0);
+ i.trackRatingsMatches([{id:'sm-100',utcDate:kickoff,status:'IN_PLAY'}]);
+ await i.pollHalftimeRatings(now);
+ await i.pollHalftimeRatings(now+30000);
+ assert.equal(bulkCalls,1);
+ const full=await i.playerRatings({id:'sm-100',fixtureId:100,source:'Sportmonks',status:'FINISHED'});
+ assert.equal(full.firstHalf.ratings[0].rating,7);
+ assert.equal(full.fullTime.ratings[0].rating,8.4);
+ const uncaptured=await i.playerRatings({id:'sm-101',fixtureId:101,source:'Sportmonks',status:'FINISHED'});
+ assert.equal(uncaptured.firstHalf,null);
+});

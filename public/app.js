@@ -201,7 +201,7 @@ function ratingsPanel(m){
   const rows=rankRatings(snap?.ratings||[]);
   if(!rows.length){
    if(data.coverageWarning)content.append(e('p',uiError(data.coverageWarning),'provider-note'));
-   content.append(e('p',!m.live&&!finished(m)?'Player ratings become available after kickoff.':selected==='firstHalf'?'No actual halftime rating snapshot was recorded.':selected==='fulltime'?'Full-time ratings have not been supplied.':'Player ratings are not supplied for this match.'));return
+   content.append(e('p',!m.live&&!finished(m)?'Player ratings become available after kickoff.':selected==='firstHalf'?'Halftime ratings were not captured for this match.':selected==='fulltime'?'Full-time ratings have not been supplied.':'Player ratings are not supplied for this match.'));return
   }
   const caption=selected==='firstHalf'?(halfLive?'First-half live ratings (provisional).':'Actual halftime ratings.') : selected==='fulltime'?'Final provider-reported ratings.':m.live?'Live ratings may change until full time.':'Latest provider-reported ratings.';
   content.append(e('small',caption),e('p','Ratings supplied by '+(m.ratingSource||'Data provider'),'provider-note'));

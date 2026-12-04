@@ -368,7 +368,46 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,highlightly
     }catch(error){failure=error}}
     if(base)return base;throw failure||err('Configure API_FOOTBALL_KEY, SPORTMONKS_API_TOKEN or HIGHLIGHTLY_API_KEY to retrieve enhanced match data.');
   }
-  const ratingSnapshots=new Map();
+  const ratingSnapshots=new Map(),ratingKickoffs=new Map();
+  let nextRatingPoll=0,ratingPollDay='',ratingPolls=0;
+  function saveRatings(source,fixtureId,ratings,phase,observedAt){
+    const key=source+'|'+fixtureId;
+    const result=retainRatingSnapshot(ratingSnapshots.get(key),ratings,phase,observedAt);
+    ratingSnapshots.set(key,{firstHalf:result.firstHalf,fullTime:result.fullTime});
+    if(ratingSnapshots.size>1000)ratingSnapshots.delete(ratingSnapshots.keys().next().value);
+    return {...result,source};
+  }
+  function trackRatingsMatches(matches){
+    if(!sportmonksKey)return;
+    const now=Date.now();
+    for(const [id,time] of ratingKickoffs)if(now-time>85*60000)ratingKickoffs.delete(id);
+    for(const match of matches){
+      const time=Date.parse(match.utcDate),id=String(match.id);
+      if(['FINISHED','AWARDED','CANCELLED','POSTPONED','SUSPENDED'].includes(match.status)){ratingKickoffs.delete(id);continue}
+      if(!Number.isFinite(time)||now-time>85*60000||time-now>24*3600000)continue;
+      ratingKickoffs.set(id,time);
+      if(ratingKickoffs.size>500)ratingKickoffs.delete(ratingKickoffs.keys().next().value);
+    }
+  }
+  async function pollHalftimeRatings(now=Date.now()){
+    if(!sportmonksKey||now<nextRatingPoll||![...ratingKickoffs.values()].some(time=>now-time>=35*60000&&now-time<=85*60000))return;
+    const day=new Date(now).toISOString().slice(0,10);
+    if(day!==ratingPollDay){ratingPollDay=day;ratingPolls=0}
+    if(ratingPolls>=60)return;
+    ratingPolls++;
+    nextRatingPoll=now+120000;
+    // All livescores includes matches on their halftime break. Trust the status on the rating response itself.
+    try{
+      const d=await sm('livescores?include=participants;state;lineups.player;lineups.details&filters=lineupDetailTypes:118&per_page=50',90000,true);
+      const capturedAt=new Date().toISOString();
+      for(const raw of Array.isArray(d.data)?d.data:[]){
+        if(!Number.isSafeInteger(raw.id)||raw.id<=0||ratingPhase(raw.state?.developer_name||raw.state?.short_name)!=='halftime')continue;
+        const ratings=sportmonksRatings(raw);
+        if(!ratings.length)continue;
+        saveRatings('Sportmonks',raw.id,ratings,'halftime',capturedAt);
+      }
+    }catch{}
+  }
   async function playerRatings(m){
     if(!m.live&&!['FINISHED','AWARDED'].includes(m.status))return {ratings:[],source:null,phase:'unknown',firstHalf:null,fullTime:null};
     let rich=m.source&&m.fixtureId?m:null;
@@ -381,12 +420,13 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,highlightly
       ratings=sportmonksRatings(result.data);phase=ratingPhase(result.data?.state?.developer_name||result.data?.state?.short_name)}catch{}
     }
     if(!ratings.length&&highlightlyKey){try{const r=await hl.ratings(m);ratings=r.ratings;rich=r.match;phase=ratingPhase(r.match.providerPhase)}catch{}}
-    if(!rich||!ratings.length)return {ratings:[],source:null,phase:'unknown',firstHalf:null,fullTime:null,coverageWarning:'No actual player ratings supplied by the connected providers.'};
-    const key=rich.source+'|'+rich.fixtureId;
-    const result=retainRatingSnapshot(ratingSnapshots.get(key),ratings,phase);
-    ratingSnapshots.set(key,{firstHalf:result.firstHalf,fullTime:result.fullTime});
-    if(ratingSnapshots.size>1000)ratingSnapshots.delete(ratingSnapshots.keys().next().value);
-    return {...result,source:rich.source};
+    if(!rich||!ratings.length){
+      const saved=rich&&ratingSnapshots.get(rich.source+'|'+rich.fixtureId);
+      return {ratings:[],source:saved?rich.source:null,phase:m.status==='FINISHED'?'fulltime':'unknown',
+        firstHalf:saved?.firstHalf||null,fullTime:saved?.fullTime||null,
+        coverageWarning:'No actual player ratings supplied by the connected providers.'};
+    }
+    return saveRatings(rich.source,rich.fixtureId,ratings,phase);
   }
   async function news(query='football news'){
     if(!serperKey)throw err('Add SERPER_API_KEY on Render to enable news.');
@@ -417,5 +457,5 @@ export function createIntegrations({sportsKey,rapidKey,sportmonksKey,highlightly
     }
   }
   function invalidateCompetition(id){if(id.startsWith('sm-')){for(const k of cache.keys())if(k.startsWith('Sportmonks|standings/seasons/')||k.startsWith('Sportmonks|fixtures/seasons/'))cache.delete(k)}else if(id.startsWith('af-')){for(const k of cache.keys())if(k.startsWith('API-Football|standings?league='+id.slice(3)+'&')||k.startsWith('API-Football|fixtures?league='+id.slice(3)+'&'))cache.delete(k)}}
-  return {configured,details,playerRatings,searchPlayers,linkedSportmonksPlayer,sportmonksPlayerStats,secondaryPlayer,news,preview,liveChances,secondaryLeagues,secondaryMatches,secondaryDetail,secondaryCompetition,secondaryTeam,secondaryForm,secondaryH2h:hl.h2h,invalidateCompetition};
+  return {configured,details,playerRatings,trackRatingsMatches,pollHalftimeRatings,searchPlayers,linkedSportmonksPlayer,sportmonksPlayerStats,secondaryPlayer,news,preview,liveChances,secondaryLeagues,secondaryMatches,secondaryDetail,secondaryCompetition,secondaryTeam,secondaryForm,secondaryH2h:hl.h2h,invalidateCompetition};
 }

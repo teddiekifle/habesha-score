@@ -1,6 +1,6 @@
 // Cache a complete, version-matched shell so no release mixes old and new JavaScript.
 // API data always goes to the server.
-const CACHE='habesha-shell-v57';
+const CACHE='habesha-shell-v58';
 const SHELL=['/','/styles.css','/app.js','/match-clock.js','/wall-clock.js','/fixture-order.js','/i18n.js','/chance-signal.js','/table.js','/player-ratings.js','/player-directory.js','/club-colors.js','/icon.svg','/manifest.webmanifest'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{
   const responses=await Promise.all(SHELL.map(async path=>{

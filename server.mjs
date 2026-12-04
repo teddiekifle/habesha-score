@@ -305,7 +305,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
   }
   const budgets=new Map();
   const securityHeaders={'Strict-Transport-Security':'max-age=31536000','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=()','Content-Security-Policy':"default-src 'self'; img-src 'self' https: data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"};
-  return http.createServer({requestTimeout:90000,headersTimeout:10000,maxHeaderSize:16384},async(req,res)=>{
+  const server=http.createServer({requestTimeout:90000,headersTimeout:10000,maxHeaderSize:16384},async(req,res)=>{
     for(const [key,val] of Object.entries(securityHeaders))res.setHeader(key,val);
     const json=(status,data)=>{if(res.headersSent)return;res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(displayCompetitions(data)))};
     try{
@@ -371,6 +371,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
         const coverageWarning=partial?'Some fixture feeds are incomplete. Available matches are shown.':null;
         const uniqueSecondary=[...new Map(secondary.map(m=>[m.id,m])).values()];
         const matches=sortFixtures(await clockFeed.enrich(mergeFeeds(primary,uniqueSecondary)));
+        extras.trackRatingsMatches(matches);
         for(const match of matches)recordCompleted(match);
         if(matches.length){
           dailyFixtureSnapshots.delete(date);
@@ -380,7 +381,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
         return json(200,{matches,pendingCount:matches.filter(m=>m.category==='pending').length,coverageWarning,fixtureCoverage,updatedAt:new Date().toISOString()});
       }
       const secondaryMatch=u.pathname.match(/^\/api\/matches\/((?:sm|af|hl|ds)-\d+)(?:\/(rich|preview|news|head2head|ratings))?$/);
-      if(secondaryMatch){const [_,id,kind]=secondaryMatch;const m=id.startsWith('ds-')?await clockFeed.leagues.match(id):await extras.secondaryDetail(id,kind);if(!m)return json(404,{error:'Match not available'});recordCompleted(m);if(kind==='ratings'){try{return json(200,await extras.playerRatings(m))}catch(error){return json(200,{ratings:[],source:null,coverageWarning:error.safePublicMessage?error.message:'Player ratings temporarily unavailable.'})}}if(kind==='news')return json(200,await extras.news(m.home.name+' '+m.away.name+' football news'));if(kind==='preview')return json(200,await extras.preview(m,u.searchParams.get('lang')==='am'?'am':'en',{venue:m.venue,events:m.events,statistics:m.statistics,formations:m.formations,...await secondaryRecentContext(m)},{focus:u.searchParams.get('focus'),refresh:u.searchParams.get('refresh')==='1'}));if(kind==='head2head')return id.startsWith('hl-')?json(200,await extras.secondaryH2h(m)):json(404,{error:'Head-to-head not available for this secondary provider fixture.'});if(kind==='rich'){const enriched=await fillProviderDetails(m,m,u.searchParams.get('view')||'all');return json(200,(await clockFeed.enrich([{...enriched,category:matchCategory(enriched),periodClock:null,clockSource:null}]))[0])}return json(200,(await clockFeed.enrich([{...m,category:matchCategory(m),periodClock:null,clockSource:null}]))[0])}
+      if(secondaryMatch){const [_,id,kind]=secondaryMatch;const m=id.startsWith('ds-')?await clockFeed.leagues.match(id):await extras.secondaryDetail(id,kind);if(!m)return json(404,{error:'Match not available'});extras.trackRatingsMatches([m]);recordCompleted(m);if(kind==='ratings'){try{return json(200,await extras.playerRatings(m))}catch(error){return json(200,{ratings:[],source:null,coverageWarning:error.safePublicMessage?error.message:'Player ratings temporarily unavailable.'})}}if(kind==='news')return json(200,await extras.news(m.home.name+' '+m.away.name+' football news'));if(kind==='preview')return json(200,await extras.preview(m,u.searchParams.get('lang')==='am'?'am':'en',{venue:m.venue,events:m.events,statistics:m.statistics,formations:m.formations,...await secondaryRecentContext(m)},{focus:u.searchParams.get('focus'),refresh:u.searchParams.get('refresh')==='1'}));if(kind==='head2head')return id.startsWith('hl-')?json(200,await extras.secondaryH2h(m)):json(404,{error:'Head-to-head not available for this secondary provider fixture.'});if(kind==='rich'){const enriched=await fillProviderDetails(m,m,u.searchParams.get('view')||'all');return json(200,(await clockFeed.enrich([{...enriched,category:matchCategory(enriched),periodClock:null,clockSource:null}]))[0])}return json(200,(await clockFeed.enrich([{...m,category:matchCategory(m),periodClock:null,clockSource:null}]))[0])}
       const secondaryStandings=u.pathname.match(/^\/api\/standings\/((?:sm|af|hl|ds)-\d+)$/);
       if(secondaryStandings){
         const id=secondaryStandings[1],data=await secondaryCompetitionFor(id,'standings');
@@ -389,7 +390,7 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       const secondaryComp=u.pathname.match(/^\/api\/competitions\/((?:sm|af|hl|ds)-\d+)\/(matches|scorers|teams)$/);
       if(secondaryComp)return json(200,await secondaryCompetitionFor(secondaryComp[1],secondaryComp[2]));
       const detail=u.pathname.match(/^\/api\/matches\/(\d+)$/);
-      if(detail){const data=await provider('/matches/'+detail[1],60000,true);const prev=observed.get(data.id);const m=prev?reconcileMatch(prev,data):data;recordCompleted(m);observed.set(m.id,m);if(observed.size>1000)observed.delete(observed.keys().next().value);return json(200,(await clockFeed.enrich([{...normalize(m),category:matchCategory(m),providerMinute:null,providerSeconds:null,providerExtra:null,providerPhase:null,periodClock:null,clockSource:null}]))[0])}
+      if(detail){const data=await provider('/matches/'+detail[1],60000,true);const prev=observed.get(data.id);const m=prev?reconcileMatch(prev,data):data;extras.trackRatingsMatches([m]);recordCompleted(m);observed.set(m.id,m);if(observed.size>1000)observed.delete(observed.keys().next().value);return json(200,(await clockFeed.enrich([{...normalize(m),category:matchCategory(m),providerMinute:null,providerSeconds:null,providerExtra:null,providerPhase:null,periodClock:null,clockSource:null}]))[0])}
       const rich=u.pathname.match(/^\/api\/matches\/(\d+)\/(rich|preview|news|ratings)$/);
       if(rich){const raw=await provider('/matches/'+rich[1],60000,true);const m=normalize(observed.has(raw.id)?reconcileMatch(raw,observed.get(raw.id)):raw);if(rich[2]==='ratings'){try{return json(200,await extras.playerRatings(m))}catch(error){return json(200,{ratings:[],source:null,coverageWarning:error.safePublicMessage?error.message:'Player ratings temporarily unavailable.'})}}
       if(rich[2]==='rich'){
@@ -511,5 +512,11 @@ export function createServer({token=process.env.FOOTBALL_DATA_TOKEN,fetcher=fetc
       if(!res.headersSent&&e.status===429&&Number.isSafeInteger(e.retryAfter)&&e.retryAfter>0)res.setHeader('Retry-After',String(e.retryAfter));
       json(e.safePublicMessage&&[400,403,404,429,502,503].includes(e.status)?e.status:502,{error:e.safePublicMessage?e.message:'Unable to load sports data. Please retry.'})}
   });
+  if(extras.configured.sportmonks){
+    let timer;
+    server.on('listening',()=>{timer=setInterval(()=>{void extras.pollHalftimeRatings()},45000);timer.unref()});
+    server.on('close',()=>clearInterval(timer));
+  }
+  return server;
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)) createServer().listen(Number(process.env.PORT||3000),'0.0.0.0',()=>console.log('Habesha Score running'));
