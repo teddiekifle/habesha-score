@@ -127,7 +127,7 @@ export function createHighlightly({request,findFixture,err}){
   if(due){try{const line=hlLineups(await request('lineups/'+id,900000),m);if(line)Object.assign(m,line)}catch{}}
   return m;
  }
- async function details(m){const x=await matched(m),d=await detail(x.fixtureId,true);if(!findFixture(m,[{fixture:{date:d.utcDate},teams:{home:d.home,away:d.away}}]))throw err('Highlightly fixture identity mismatch.',404);return d;}
+ async function details(m,rich=true){const x=await matched(m),d=await detail(x.fixtureId,rich);if(!findFixture(m,[{fixture:{date:d.utcDate},teams:{home:d.home,away:d.away}}]))throw err('Highlightly fixture identity mismatch.',404);return d;}
  async function competition(id,kind){
   let l=leaguesById.get(id);if(!l){l=hlLeague(one(await request('leagues/'+id.slice(3),86400000)));if(l)leaguesById.set(id,l);}
   if(!l||!Number.isInteger(l.seasonId))throw err('Current league season unavailable.',404);
